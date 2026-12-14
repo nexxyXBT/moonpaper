@@ -5,9 +5,7 @@ import { BrandMark, BrandWordmark } from "@/components/ui/BrandMark";
 import { SearchIcon, MenuIcon } from "@/components/ui/Icons";
 
 const links = [
-  { to: "/", label: "Archive" },
-  { to: "/desktop", label: "Desktop" },
-  { to: "/mobile", label: "Mobile" },
+  { to: "/archive", label: "Archive" },
   { to: "/collections", label: "Collections" },
   { to: "/moonie", label: "Moonie" },
 ];
@@ -29,7 +27,6 @@ export function Navbar() {
             <NavLink
               key={link.to}
               to={link.to}
-              end={link.to === "/"}
               className={({ isActive }) =>
                 `rounded-control px-3.5 py-2 text-sm font-medium transition-colors duration-150 ${
                   isActive
@@ -55,7 +52,9 @@ export function Navbar() {
           <NavLink
             to="/moonie"
             className="hidden min-h-[44px] items-center rounded-control bg-purple-core px-4 text-sm font-medium text-white transition-colors duration-150 hover:bg-purple-600 sm:inline-flex"
-          >Ask Moonie</NavLink>
+          >
+            Ask Moonie
+          </NavLink>
 
           <button
             aria-label="Open menu"

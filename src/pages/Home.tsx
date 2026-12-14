@@ -6,12 +6,16 @@ import { WallpaperGrid } from "@/components/wallpapers/WallpaperGrid";
 import { CollectionCard } from "@/components/collections/CollectionCard";
 import { WallpaperImage } from "@/components/ui/WallpaperImage";
 import { SkeletonBlock } from "@/components/ui/Loader";
+import { useDeviceType } from "@/hooks/useDeviceType";
 import { getFeaturedWallpapers, getTrendingWallpapers, getLatestWallpapers } from "@/services/wallpapers.service";
 import { getCategories } from "@/services/categories.service";
 import { getCollections } from "@/services/collections.service";
 import type { Category, Collection, Wallpaper } from "@/types";
 
 export function Home() {
+  const deviceType = useDeviceType();
+  const isMobile = deviceType === "mobile";
+
   const [featured, setFeatured] = useState<Wallpaper[]>([]);
   const [trending, setTrending] = useState<Wallpaper[]>([]);
   const [latest, setLatest] = useState<Wallpaper[]>([]);
@@ -21,9 +25,9 @@ export function Home() {
 
   useEffect(() => {
     Promise.all([
-      getFeaturedWallpapers(8),
-      getTrendingWallpapers(8),
-      getLatestWallpapers(8),
+      getFeaturedWallpapers(16),
+      getTrendingWallpapers(16),
+      getLatestWallpapers(16),
       getCategories(),
       getCollections(),
     ]).then(([f, t, l, c, col]) => {
@@ -36,11 +40,19 @@ export function Home() {
     });
   }, []);
 
-  // Pick up to 3 real wallpapers from the live archive for the hero showcase
-  const heroPool = [...featured, ...latest, ...trending].filter(
+  const matchDevice = (list: Wallpaper[]) => {
+    const matched = list.filter((w) => w.device_type === deviceType);
+    return (matched.length > 0 ? matched : list).slice(0, 8);
+  };
+
+  const featuredList = matchDevice(featured);
+  const trendingList = matchDevice(trending);
+  const latestList = matchDevice(latest);
+
+  const heroPool = [...featuredList, ...latestList, ...trendingList].filter(
     (w, i, arr) => arr.findIndex((x) => x.id === w.id) === i
   );
-  const heroLead = heroPool.find((w) => w.device_type === "pc") ?? heroPool[0];
+  const heroLead = heroPool[0];
   const heroRest = heroPool.filter((w) => w.id !== heroLead?.id).slice(0, 2);
 
   return (
@@ -53,20 +65,22 @@ export function Home() {
               Curated 4K wallpapers and Moonie in one purple archive.
             </h1>
             <p className="mt-5 max-w-xl text-base leading-relaxed text-haze sm:text-lg">
-              Browse 4K desktop and AMOLED mobile wallpapers, explore curated collections, or chat with Moonie about MoonPay and crypto.
+              {isMobile
+                ? "AMOLED and lock-screen wallpapers sized for your phone, curated collections, and Moonie — your conversational MoonPay companion."
+                : "4K and ultrawide wallpapers sized for your display, curated collections, and Moonie — your conversational MoonPay companion."}
             </p>
             <div className="mt-8 flex flex-wrap gap-3">
-              <Link to="/moonie">
-                <Button size="md">Chat with Moonie</Button>
+              <Link to="/archive">
+                <Button size="md">Browse archive</Button>
               </Link>
               <Link to="/moonie">
                 <Button size="md" variant="secondary">
                   Chat with Moonie
                 </Button>
               </Link>
-              <Link to="/desktop">
+              <Link to="/collections">
                 <Button size="md" variant="ghost">
-                  Browse archive
+                  Collections
                 </Button>
               </Link>
             </div>
@@ -75,37 +89,60 @@ export function Home() {
           {/* Live archive hero preview grid */}
           <div className="grid grid-cols-2 gap-3">
             {loading || !heroLead ? (
-              <>
-                <SkeletonBlock className="col-span-2 aspect-[16/9]" />
-                <SkeletonBlock className="aspect-[4/3]" />
-                <SkeletonBlock className="aspect-[4/3]" />
-              </>
+              isMobile ? (
+                <>
+                  <SkeletonBlock className="aspect-[9/16]" />
+                  <SkeletonBlock className="aspect-[9/16]" />
+                </>
+              ) : (
+                <>
+                  <SkeletonBlock className="col-span-2 aspect-[16/9]" />
+                  <SkeletonBlock className="aspect-[4/3]" />
+                  <SkeletonBlock className="aspect-[4/3]" />
+                </>
+              )
+            ) : isMobile ? (
+              heroPool.slice(0, 2).map((w) => (
+                <Link
+                  key={w.id}
+                  to={`/wallpaper/${w.slug}`}
+                  className="wallpaper-card group overflow-hidden rounded-card border border-line bg-elevated"
+                >
+                  <WallpaperImage
+                    src={w.image_url}
+                    alt={w.title}
+                    aspect="portrait"
+                    loading="eager"
+                    imgClassName="wallpaper-card-img"
+                  />
+                </Link>
+              ))
             ) : (
               <>
                 <Link
                   to={`/wallpaper/${heroLead.slug}`}
-                  className="group col-span-2 overflow-hidden rounded-card border border-line bg-elevated transition-colors duration-150 hover:border-purple-300"
+                  className="wallpaper-card group col-span-2 overflow-hidden rounded-card border border-line bg-elevated"
                 >
                   <WallpaperImage
                     src={heroLead.image_url}
                     alt={heroLead.title}
                     aspect="landscape"
                     loading="eager"
-                    imgClassName="transition-transform duration-300 ease-out group-hover:scale-[1.02]"
+                    imgClassName="wallpaper-card-img"
                   />
                 </Link>
                 {heroRest.map((w) => (
                   <Link
                     key={w.id}
                     to={`/wallpaper/${w.slug}`}
-                    className="group overflow-hidden rounded-card border border-line bg-elevated transition-colors duration-150 hover:border-purple-300"
+                    className="wallpaper-card group overflow-hidden rounded-card border border-line bg-elevated"
                   >
                     <WallpaperImage
                       src={w.image_url}
                       alt={w.title}
                       aspect="wide"
                       loading="eager"
-                      imgClassName="transition-transform duration-300 ease-out group-hover:scale-[1.02]"
+                      imgClassName="wallpaper-card-img"
                     />
                   </Link>
                 ))}
@@ -120,12 +157,14 @@ export function Home() {
         <div className="grid gap-4 md:grid-cols-2">
           <Link
             to="/archive"
-            className="flex flex-col justify-between rounded-card border border-line bg-elevated p-6 transition-colors duration-150 hover:border-purple-300"
+            className="wallpaper-card flex flex-col justify-between rounded-card border border-line bg-elevated p-6"
           >
             <div>
               <h2 className="font-display text-2xl font-bold text-ink">4K Wallpaper Archive</h2>
               <p className="mt-2 max-w-md text-sm leading-relaxed text-haze">
-                Browse curated 16:9 desktop and 9:16 AMOLED mobile wallpapers in obsidian and MoonPay violet. Free direct downloads.
+                {isMobile
+                  ? "Browse curated 9:16 AMOLED wallpapers in obsidian and MoonPay violet, matched to your phone."
+                  : "Browse curated 16:9 desktop wallpapers in obsidian and MoonPay violet, matched to your display."}
               </p>
             </div>
             <span className="mt-5 inline-block text-sm font-medium text-purple-300">
@@ -135,7 +174,7 @@ export function Home() {
 
           <Link
             to="/moonie"
-            className="flex flex-col justify-between rounded-card border border-line bg-elevated p-6 transition-colors duration-150 hover:border-purple-300"
+            className="wallpaper-card flex flex-col justify-between rounded-card border border-line bg-elevated p-6"
           >
             <div>
               <h2 className="font-display text-2xl font-bold text-ink">Ask Moonie</h2>
@@ -151,32 +190,38 @@ export function Home() {
       </section>
 
       <div className="container-page space-y-16 py-16">
-        <Section title="Featured wallpapers" description="Selected from the current desktop and mobile archive." to="/desktop">
-          <WallpaperGrid wallpapers={featured} loading={loading} skeletonCount={8} />
+        <Section
+          title="Featured wallpapers"
+          description={isMobile ? "Handpicked for mobile screens." : "Handpicked for desktop displays."}
+          to="/archive"
+        >
+          <WallpaperGrid wallpapers={featuredList} loading={loading} skeletonCount={8} />
         </Section>
 
         <section>
-          <SectionHeading title="Categories" description="Filter the archive by screen type or theme." />
+          <SectionHeading title="Categories" description="Filter the archive by theme." />
           <div className="grid grid-cols-2 gap-3 sm:grid-cols-3 lg:grid-cols-6">
             {categories.slice(0, 6).map((category) => (
               <Link
                 key={category.id}
-                to={`/${category.type === "mobile" ? "mobile" : "desktop"}?category=${category.slug}`}
-                className="flex flex-col items-start justify-between rounded-card border border-line bg-elevated p-4 transition-colors duration-150 hover:border-purple-300"
+                to={`/archive?category=${category.slug}`}
+                className="wallpaper-card flex flex-col items-start justify-between rounded-card border border-line bg-elevated p-4"
               >
                 <span className="font-display text-base font-semibold capitalize text-ink">
                   {category.name}
                 </span>
-                <span className="mt-2 text-xs text-muted">
-                  {category.type === "both" ? "Desktop & mobile" : category.type === "pc" ? "Desktop" : "Mobile"}
-                </span>
+                <span className="mt-2 text-xs text-muted">Explore &rarr;</span>
               </Link>
             ))}
           </div>
         </section>
 
-        <Section title="Most downloaded" description="Top wallpapers across desktop and mobile." to="/mobile">
-          <WallpaperGrid wallpapers={trending} loading={loading} skeletonCount={8} />
+        <Section
+          title="Most downloaded"
+          description={isMobile ? "Top phone wallpapers right now." : "Top desktop wallpapers right now."}
+          to="/archive"
+        >
+          <WallpaperGrid wallpapers={trendingList} loading={loading} skeletonCount={8} />
         </Section>
 
         <section>
@@ -188,8 +233,12 @@ export function Home() {
           </div>
         </section>
 
-        <Section title="Latest additions" description="Recently added to the archive." to="/desktop">
-          <WallpaperGrid wallpapers={latest} loading={loading} skeletonCount={8} />
+        <Section
+          title="Latest additions"
+          description="Recently added to the archive."
+          to="/archive"
+        >
+          <WallpaperGrid wallpapers={latestList} loading={loading} skeletonCount={8} />
         </Section>
       </div>
     </div>

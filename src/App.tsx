@@ -1,12 +1,11 @@
-import { BrowserRouter, Routes, Route } from "react-router-dom";
+import { BrowserRouter, Routes, Route, Navigate } from "react-router-dom";
 import { MainLayout } from "@/layouts/MainLayout";
 import { AdminLayout } from "@/layouts/AdminLayout";
 import { ProtectedRoute } from "@/components/admin/ProtectedRoute";
 import { MoonLaunch } from "@/components/layout/MoonLaunch";
 
 import { Home } from "@/pages/Home";
-import { PCWallpapers } from "@/pages/PCWallpapers";
-import { MobileWallpapers } from "@/pages/MobileWallpapers";
+import { Archive } from "@/pages/Archive";
 import { Collections } from "@/pages/Collections";
 import { CollectionDetail } from "@/pages/CollectionDetail";
 import { WallpaperDetail } from "@/pages/WallpaperDetail";
@@ -32,8 +31,9 @@ export default function App() {
       <Routes>
         <Route element={<MainLayout />}>
           <Route path="/" element={<Home />} />
-          <Route path="/desktop" element={<PCWallpapers />} />
-          <Route path="/mobile" element={<MobileWallpapers />} />
+          <Route path="/archive" element={<Archive />} />
+          <Route path="/desktop" element={<Navigate to="/archive" replace />} />
+          <Route path="/mobile" element={<Navigate to="/archive" replace />} />
           <Route path="/collections" element={<Collections />} />
           <Route path="/collections/:slug" element={<CollectionDetail />} />
           <Route path="/wallpaper/:slug" element={<WallpaperDetail />} />
