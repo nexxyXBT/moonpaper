@@ -54,7 +54,7 @@ export function WallpaperGrid({
 
   if (loading) {
     return (
-      <div className="columns-1 gap-4 sm:columns-2 lg:columns-3 xl:columns-4 [&>*]:mb-4 [&>*]:break-inside-avoid">
+      <div className="columns-2 gap-3 sm:gap-4 lg:columns-3 xl:columns-4 [&>*]:mb-3 sm:[&>*]:mb-4 [&>*]:break-inside-avoid">
         {Array.from({ length: skeletonCount }).map((_, i) => (
           <SkeletonCard key={i} portrait={i % 3 === 0} />
         ))}
@@ -68,7 +68,7 @@ export function WallpaperGrid({
 
   return (
     <>
-      <div className="columns-1 gap-4 sm:columns-2 lg:columns-3 xl:columns-4 [&>*]:mb-4 [&>*]:break-inside-avoid">
+      <div className="columns-2 gap-3 sm:gap-4 lg:columns-3 xl:columns-4 [&>*]:mb-3 sm:[&>*]:mb-4 [&>*]:break-inside-avoid">
         {wallpapers.map((wallpaper, index) => (
           <WallpaperCard
             key={wallpaper.id}
@@ -95,14 +95,14 @@ export function WallpaperGrid({
           role="status"
           aria-live="polite"
           data-open={toastOpen ? "true" : "false"}
-          className="toast-pill pointer-events-none fixed bottom-[max(1.25rem,env(safe-area-inset-bottom))] left-1/2 z-50 flex items-center gap-2 rounded-full border border-purple-300/40 bg-elevated px-4 py-2.5 text-xs font-medium text-ink shadow-xl"
+          className="toast-pill pointer-events-none fixed bottom-[max(1.25rem,env(safe-area-inset-bottom))] left-1/2 z-50 flex items-center gap-2 rounded-full border border-line bg-elevated px-4 py-2.5 text-xs font-medium text-ink shadow-xl"
         >
           <svg
             width="14"
             height="14"
             viewBox="0 0 24 24"
             fill="none"
-            stroke="#c4adff"
+            stroke="#b79cff"
             strokeWidth="2.5"
             strokeLinecap="round"
             strokeLinejoin="round"

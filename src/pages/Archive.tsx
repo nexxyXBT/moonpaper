@@ -42,19 +42,27 @@ export function Archive() {
   const isMobile = deviceType === "mobile";
 
   return (
-    <div className="container-page py-12">
-      <div className="mb-8">
-        <h1 className="font-display text-4xl font-bold text-ink sm:text-5xl">
-          Wallpaper archive
-        </h1>
-        <p className="mt-2 max-w-xl text-haze">
-          {isMobile
-            ? "AMOLED and lock-screen wallpapers matched automatically to your phone."
-            : "4K, ultrawide, and desktop wallpapers matched automatically to your display."}
-        </p>
+    <div className="container-page py-8 sm:py-12">
+      <div className="mb-6 flex flex-wrap items-baseline justify-between gap-3">
+        <div>
+          <h1 className="font-display text-3xl font-bold text-ink sm:text-5xl">
+            Archive
+          </h1>
+          <p className="mt-1.5 text-sm text-muted sm:text-base">
+            {isMobile
+              ? "Portrait AMOLED editions matched to your phone."
+              : "4K widescreen editions matched to your display."}
+          </p>
+        </div>
+
+        {!loading && (
+          <p className="text-xs font-medium text-muted tabular">
+            {wallpapers.length} {wallpapers.length === 1 ? "edition" : "editions"}
+          </p>
+        )}
       </div>
 
-      <div className="mb-8">
+      <div className="mb-6">
         <FilterBar
           categories={categories}
           filters={filters}

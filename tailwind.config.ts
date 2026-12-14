@@ -5,29 +5,29 @@ export default {
   theme: {
     extend: {
       colors: {
-        void: "#0B0716",
-        elevated: "#140E24",
-        surface: "#1D1533",
-        surface2: "#261C42",
-        line: "#342654",
+        void: "#09090B",
+        elevated: "#121216",
+        surface: "#1A1A20",
+        surface2: "#24242C",
+        line: "#26262E",
 
         purple: {
-          950: "#150A2E",
-          900: "#1F1040",
-          800: "#2C1758",
-          700: "#3D1F82",
-          600: "#6A35FF",
+          950: "#140D26",
+          900: "#1E1438",
+          800: "#2C1D52",
+          700: "#3E2975",
+          600: "#6A3BFF",
           core: "#7C4DFF",
           500: "#7C4DFF",
-          bright: "#6A35FF",
-          400: "#A585FF",
-          300: "#C4ADFF",
-          glow: "#E4D6FF",
+          bright: "#6A3BFF",
+          400: "#9E7BFF",
+          300: "#B79CFF",
+          glow: "#DDD1FF",
         },
 
-        ink: "#F7F5FF",
-        haze: "#C8BDE8",
-        muted: "#A699C9",
+        ink: "#F4F4F6",
+        haze: "#A8A8B3",
+        muted: "#9E9EA9",
       },
       fontFamily: {
         display: ["'Clash Display'", "sans-serif"],
@@ -37,14 +37,6 @@ export default {
         card: "10px",
         control: "8px",
         pill: "999px",
-      },
-      backgroundImage: {
-        "glow-purple": "radial-gradient(circle, rgba(124,77,255,0.38) 0%, rgba(124,77,255,0) 70%)",
-        "glow-soft": "radial-gradient(circle, rgba(177,140,255,0.22) 0%, rgba(177,140,255,0) 70%)",
-        "moon-surface": "radial-gradient(circle at 35% 30%, #FFFFFF 0%, #E4D6FF 55%, #B18CFF 100%)",
-      },
-      boxShadow: {
-        glow: "0 0 70px -12px rgba(124,77,255,0.5)",
       },
       keyframes: {
         moonRise: {

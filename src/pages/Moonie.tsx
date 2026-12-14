@@ -1,6 +1,5 @@
 import { useRef, useState } from "react";
 import type { FormEvent } from "react";
-import { Button } from "@/components/ui/Button";
 import { BrandMark } from "@/components/ui/BrandMark";
 
 interface Message {
@@ -17,17 +16,13 @@ const STARTERS = [
 ];
 
 export function Moonie() {
-  const [messages, setMessages] = useState<Message[]>([
-    {
-      id: "welcome",
-      role: "model",
-      text: "Hey, I'm Moonie. Ask me anything about MoonPay — Balance, Pots, Agents, fees, or security — or just chat about whatever's on your mind.",
-    },
-  ]);
+  const [messages, setMessages] = useState<Message[]>([]);
   const [input, setInput] = useState("");
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const listRef = useRef<HTMLDivElement>(null);
+
+  const hasStarted = messages.length > 0;
 
   async function sendText(text: string) {
     const clean = text.trim();
@@ -86,49 +81,60 @@ export function Moonie() {
   };
 
   return (
-    <div className="container-page py-8 sm:py-12">
-      <div className="mx-auto max-w-4xl">
-        <div className="flex items-center gap-3.5">
-          <BrandMark size={38} />
-          <div>
-            <h1 className="font-display text-2xl font-bold text-ink sm:text-3xl">Moonie</h1>
-            <p className="text-sm text-haze">Conversational AI companion &amp; MoonPay guide.</p>
+    <div className="mx-auto flex min-h-[calc(100dvh-64px)] w-full max-w-3xl flex-col px-4 sm:px-6">
+      {/* Main scroll area */}
+      <div
+        ref={listRef}
+        className={`sheet-content flex-1 ${
+          hasStarted ? "py-8 space-y-6" : "flex flex-col items-center justify-center py-12"
+        }`}
+      >
+        {!hasStarted ? (
+          <div className="w-full max-w-xl">
+            <div className="flex flex-col items-center text-center">
+              <BrandMark size={44} />
+              <h1 className="mt-5 font-display text-3xl font-bold text-ink sm:text-4xl">
+                Ask Moonie anything.
+              </h1>
+              <p className="mt-2 max-w-md text-sm leading-relaxed text-muted sm:text-base">
+                Conversational AI companion fluent in MoonPay Balance, Pots, Agents, and PayBox — or just drop in to talk.
+              </p>
+            </div>
+
+            <div className="mt-8 grid gap-2.5 sm:grid-cols-2">
+              {STARTERS.map((starter) => (
+                <button
+                  key={starter}
+                  type="button"
+                  onClick={() => void sendText(starter)}
+                  disabled={loading}
+                  className="chip cursor-pointer rounded-card bg-elevated p-4 text-left text-sm leading-snug text-haze transition-[transform,background-color,color] duration-150 [transition-timing-function:var(--ease-out)] hover:bg-surface hover:text-ink active:scale-[0.98] disabled:pointer-events-none disabled:opacity-40"
+                >
+                  {starter}
+                </button>
+              ))}
+            </div>
           </div>
-        </div>
-
-        <div className="mt-5 flex flex-wrap gap-2">
-          {STARTERS.map((starter) => (
-            <button
-              key={starter}
-              type="button"
-              onClick={() => void sendText(starter)}
-              disabled={loading}
-              className="chip cursor-pointer rounded-control border border-line bg-elevated px-3.5 py-2 text-left text-xs text-haze transition-[transform,border-color,color] duration-150 [transition-timing-function:var(--ease-out)] hover:border-purple-300 hover:text-ink active:scale-[0.97] disabled:pointer-events-none disabled:opacity-40"
-            >
-              {starter}
-            </button>
-          ))}
-        </div>
-
-        <div className="mt-5 flex h-[62dvh] min-h-[420px] flex-col overflow-hidden rounded-card border border-line bg-elevated">
-          <div
-            ref={listRef}
-            className="sheet-content flex-1 space-y-4 px-4 py-5 sm:px-6"
-          >
+        ) : (
+          <>
             {messages.map((msg) => {
               const isUser = msg.role === "user";
+              if (isUser) {
+                return (
+                  <div key={msg.id} className="flex justify-end">
+                    <div className="moonie-bubble max-w-[85%] origin-bottom-right whitespace-pre-wrap rounded-2xl bg-surface px-4 py-3 text-base leading-relaxed text-ink sm:max-w-[75%]">
+                      {msg.text}
+                    </div>
+                  </div>
+                );
+              }
+
               return (
-                <div
-                  key={msg.id}
-                  className={`flex ${isUser ? "justify-end" : "justify-start"}`}
-                >
-                  <div
-                    className={`moonie-bubble max-w-[85%] whitespace-pre-wrap rounded-2xl px-4 py-3 text-sm leading-relaxed sm:max-w-[78%] ${
-                      isUser
-                        ? "origin-bottom-right bg-purple-core text-white"
-                        : "origin-bottom-left border border-line bg-surface text-ink"
-                    }`}
-                  >
+                <div key={msg.id} className="moonie-bubble flex origin-bottom-left items-start gap-3">
+                  <div className="mt-1 shrink-0">
+                    <BrandMark size={24} />
+                  </div>
+                  <div className="max-w-[65ch] whitespace-pre-wrap text-base leading-relaxed text-ink">
                     {msg.text}
                   </div>
                 </div>
@@ -136,43 +142,52 @@ export function Moonie() {
             })}
 
             {loading && (
-              <div className="flex justify-start">
+              <div className="moonie-bubble flex origin-bottom-left items-center gap-3">
+                <BrandMark size={24} />
                 <div
                   aria-label="Moonie is thinking"
-                  className="moonie-bubble inline-flex origin-bottom-left items-center gap-1.5 rounded-2xl border border-line bg-surface px-4 py-3.5"
+                  className="inline-flex items-center gap-1.5 py-2"
                 >
-                  <span className="moonie-dot h-2 w-2 rounded-full bg-purple-300" style={{ animationDelay: "0ms" }} />
-                  <span className="moonie-dot h-2 w-2 rounded-full bg-purple-300" style={{ animationDelay: "150ms" }} />
-                  <span className="moonie-dot h-2 w-2 rounded-full bg-purple-300" style={{ animationDelay: "300ms" }} />
+                  <span className="moonie-dot h-1.5 w-1.5 rounded-full bg-purple-300" style={{ animationDelay: "0ms" }} />
+                  <span className="moonie-dot h-1.5 w-1.5 rounded-full bg-purple-300" style={{ animationDelay: "150ms" }} />
+                  <span className="moonie-dot h-1.5 w-1.5 rounded-full bg-purple-300" style={{ animationDelay: "300ms" }} />
                 </div>
               </div>
             )}
 
             {error && (
-              <div className="moonie-bubble rounded-control border border-purple-300/40 bg-surface px-4 py-3 text-xs text-haze">
+              <div className="moonie-bubble rounded-control bg-elevated px-4 py-3 text-sm text-haze">
                 {error}
               </div>
             )}
-          </div>
+          </>
+        )}
+      </div>
 
-          <form
-            onSubmit={handleSubmit}
-            className="flex items-center gap-2.5 border-t border-line bg-surface px-4 py-3 pb-[max(0.75rem,env(safe-area-inset-bottom))]"
+      {/* Docked composer */}
+      <div className="sticky bottom-0 bg-void/95 pt-3 pb-[max(1rem,env(safe-area-inset-bottom))] backdrop-blur-md">
+        <form
+          onSubmit={handleSubmit}
+          className="flex items-center gap-2 rounded-2xl border border-line bg-elevated p-2 focus-within:border-ink/35"
+        >
+          <input
+            type="text"
+            value={input}
+            onChange={(e) => setInput(e.target.value)}
+            enterKeyHint="send"
+            placeholder="Message Moonie..."
+            className="min-h-[44px] flex-1 bg-transparent px-3 text-base text-ink placeholder:text-muted focus:outline-none"
+            disabled={loading}
+          />
+          <button
+            type="submit"
+            disabled={loading || !input.trim()}
+            aria-label="Send message"
+            className="flex h-11 cursor-pointer items-center justify-center rounded-xl bg-purple-core px-4 text-sm font-medium text-white transition-[transform,background-color,opacity] duration-150 [transition-timing-function:var(--ease-out)] hover:bg-purple-600 active:scale-[0.97] disabled:pointer-events-none disabled:opacity-35"
           >
-            <input
-              type="text"
-              value={input}
-              onChange={(e) => setInput(e.target.value)}
-              enterKeyHint="send"
-              placeholder="Chat with Moonie or ask about MoonPay..."
-              className="input flex-1"
-              disabled={loading}
-            />
-            <Button type="submit" size="md" disabled={loading || !input.trim()}>
-              Send
-            </Button>
-          </form>
-        </div>
+            Send
+          </button>
+        </form>
       </div>
     </div>
   );

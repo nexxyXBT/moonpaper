@@ -61,28 +61,26 @@ export function WallpaperCard({
       to={`/wallpaper/${wallpaper.slug}`}
       onClick={handleCardClick}
       style={style}
-      className={`wallpaper-card group relative block overflow-hidden rounded-card border border-line bg-elevated ${
+      className={`wallpaper-card group relative block overflow-hidden rounded-card bg-elevated ${
         enterDelayMs !== undefined ? "card-enter" : ""
       }`}
     >
-      <div className="relative overflow-hidden">
-        <WallpaperImage
-          src={wallpaper.image_url}
-          alt={wallpaper.title}
-          aspect={isPortrait ? "portrait" : "landscape"}
-          className="rounded-none"
-          imgClassName="wallpaper-card-img"
-        />
-        <span className="wallpaper-preview-cue pointer-events-none absolute bottom-2.5 left-2.5 rounded-full border border-white/15 bg-void/80 px-2.5 py-1 text-[11px] font-medium text-ink backdrop-blur-sm">
-          Quick preview
-        </span>
-      </div>
+      <WallpaperImage
+        src={wallpaper.image_url}
+        alt={wallpaper.title}
+        aspect={isPortrait ? "portrait" : "landscape"}
+        className="rounded-none"
+        imgClassName="wallpaper-card-img"
+      />
 
-      <div className="flex items-center justify-between gap-3 border-t border-line px-3.5 py-3">
+      {/* Flat obsidian scrim flush at bottom inside the frame */}
+      <div className="absolute inset-x-0 bottom-0 flex items-center justify-between gap-2 bg-[#09090B]/82 px-3 py-2.5 backdrop-blur-sm">
         <div className="min-w-0">
-          <p className="truncate font-display text-sm font-semibold text-ink">{wallpaper.title}</p>
-          <p className="mt-0.5 text-xs text-muted tabular">
-            {wallpaper.resolution} — {wallpaper.device_type === "pc" ? "Desktop" : "Mobile"}
+          <p className="truncate font-display text-xs font-semibold text-ink sm:text-sm">
+            {wallpaper.title}
+          </p>
+          <p className="mt-0.5 truncate text-[11px] text-muted tabular">
+            {wallpaper.resolution}
           </p>
         </div>
 
@@ -90,17 +88,17 @@ export function WallpaperCard({
           type="button"
           onClick={handleDownload}
           aria-label={`Download ${wallpaper.title}`}
-          className={`flex h-10 w-10 shrink-0 cursor-pointer items-center justify-center rounded-control border transition-[transform,background-color,border-color,color] duration-150 [transition-timing-function:var(--ease-out)] active:scale-[0.97] ${
+          className={`flex h-10 w-10 shrink-0 cursor-pointer items-center justify-center rounded-full transition-[transform,background-color,color] duration-150 [transition-timing-function:var(--ease-out)] active:scale-[0.95] ${
             downloaded
-              ? "border-purple-core bg-purple-core text-white"
-              : "border-line bg-surface text-ink hover:border-purple-core hover:bg-purple-core hover:text-white"
+              ? "bg-purple-core text-white"
+              : "bg-surface/90 text-ink hover:bg-purple-core hover:text-white"
           }`}
         >
           {downloaded ? (
             <svg
               className="check-pop"
-              width="15"
-              height="15"
+              width="14"
+              height="14"
               viewBox="0 0 24 24"
               fill="none"
               stroke="currentColor"
@@ -111,7 +109,7 @@ export function WallpaperCard({
               <path d="M20 6L9 17l-5-5" />
             </svg>
           ) : (
-            <DownloadIcon size={15} />
+            <DownloadIcon size={14} />
           )}
         </button>
       </div>
