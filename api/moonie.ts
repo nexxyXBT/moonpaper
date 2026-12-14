@@ -44,6 +44,13 @@ interface ChatMessage {
   text: string;
 }
 
+const RATIO_DIMENSIONS: Record<string, { w: number; h: number }> = {
+  "16:9": { w: 1280, h: 720 },
+  "9:16": { w: 720, h: 1280 },
+  "1:1": { w: 1024, h: 1024 },
+  "4:5": { w: 896, h: 1120 },
+};
+
 const generateImageTool = {
   functionDeclarations: [
     {
@@ -73,11 +80,33 @@ const generateImageTool = {
   ],
 };
 
-function createClient(apiKey: string) {
-  if (apiKey.startsWith("AQ.")) {
-    return new GoogleGenAI({ apiKey });
+async function renderFreeImage(prompt: string, aspectRatio: string) {
+  const { w, h } = RATIO_DIMENSIONS[aspectRatio] ?? RATIO_DIMENSIONS["1:1"];
+  const seed = Math.floor(Math.random() * 1_000_000_000);
+  const encoded = encodeURIComponent(prompt.slice(0, 900));
+  const pollinationsKey = process.env.POLLINATIONS_API_KEY?.trim();
+
+  const url = pollinationsKey
+    ? `https://gen.pollinations.ai/image/${encoded}?model=black-forest-labs/flux.1-schnell&width=${w}&height=${h}&nologo=true&seed=${seed}`
+    : `https://image.pollinations.ai/prompt/${encoded}?width=${w}&height=${h}&nologo=true&seed=${seed}`;
+
+  const headers: Record<string, string> = {};
+  if (pollinationsKey) {
+    headers.Authorization = `Bearer ${pollinationsKey}`;
   }
-  return new GoogleGenAI({ apiKey });
+
+  const res = await fetch(url, { headers });
+  if (!res.ok) {
+    throw new Error(`Image renderer returned ${res.status}. Try again in a moment.`);
+  }
+
+  const contentType = res.headers.get("content-type") || "image/jpeg";
+  if (!contentType.startsWith("image/")) {
+    throw new Error("Image renderer returned a non-image response. Try rephrasing.");
+  }
+
+  const buf = Buffer.from(await res.arrayBuffer());
+  return `data:${contentType};base64,${buf.toString("base64")}`;
 }
 
 export default async function handler(req: VercelRequest, res: VercelResponse) {
@@ -97,51 +126,22 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
       return res.status(400).json({ error: "Send a message to start chatting with Moonie." });
     }
 
-    const ai = createClient(apiKey);
-    const chatCandidates = [
-      process.env.GEMINI_CHAT_MODEL,
-      "gemini-3.5-flash-lite",
-      "gemini-2.5-flash",
-      "gemini-2.5-flash-lite",
-    ].filter(Boolean) as string[];
-
-    const imageCandidates = [
-      process.env.GEMINI_IMAGE_MODEL,
-      "gemini-3.1-flash-image",
-      "gemini-3.1-flash-lite-image",
-      "gemini-2.5-flash-image",
-    ].filter(Boolean) as string[];
+    const ai = new GoogleGenAI({ apiKey });
+    const chatModel = process.env.GEMINI_CHAT_MODEL?.trim() || "gemini-3.5-flash-lite";
 
     const contents = messages.slice(-12).map((m) => ({
       role: m.role === "model" ? "model" : "user",
       parts: [{ text: String(m.text ?? "") }],
     }));
 
-    let chatResponse: any = null;
-    let lastChatErr: any = null;
-    for (const model of chatCandidates) {
-      try {
-        chatResponse = await ai.models.generateContent({
-          model,
-          contents,
-          config: {
-            systemInstruction: MOONPAY_SYSTEM_PROMPT,
-            tools: [generateImageTool],
-          },
-        });
-        break;
-      } catch (err: any) {
-        lastChatErr = err;
-        const msg = String(err?.message || "");
-        if (!msg.includes("NOT_FOUND") && !msg.includes("404") && !msg.includes("not found")) {
-          throw err;
-        }
-      }
-    }
-
-    if (!chatResponse) {
-      throw lastChatErr || new Error("No available Gemini chat model responded.");
-    }
+    const chatResponse = await ai.models.generateContent({
+      model: chatModel,
+      contents,
+      config: {
+        systemInstruction: MOONPAY_SYSTEM_PROMPT,
+        tools: [generateImageTool],
+      },
+    });
 
     const fnCall = chatResponse.functionCalls?.[0];
 
@@ -152,60 +152,19 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
         kind?: string;
       };
 
-      const ratio = ["16:9", "9:16", "1:1", "4:5"].includes(args.aspectRatio ?? "")
-        ? (args.aspectRatio as string)
-        : "1:1";
-
+      const ratio = RATIO_DIMENSIONS[args.aspectRatio ?? ""] ? (args.aspectRatio as string) : "1:1";
       const imgPrompt =
         args.kind === "meme"
-          ? `Create a sharp, legible crypto/MoonPay meme: ${args.prompt}. Crisp white bold caption if needed, subtle #7C4DFF purple accent, no watermarks.`
-          : `Create a clean ${ratio} dark obsidian (#0B0716) and MoonPay purple (#7C4DFF) wallpaper: ${args.prompt}. Edge-to-edge, no text, no watermarks.`;
+          ? `Witty crypto MoonPay meme, ${args.prompt}, crisp bold white caption, #7C4DFF purple accent`
+          : `Clean ${ratio} dark obsidian #0B0716 and MoonPay purple #7C4DFF wallpaper, ${args.prompt}, edge-to-edge, no text`;
 
-      let imgResponse: any = null;
-      let lastImgErr: any = null;
-      for (const model of imageCandidates) {
-        try {
-          imgResponse = await ai.models.generateContent({
-            model,
-            contents: imgPrompt,
-            config: {
-              responseModalities: ["IMAGE", "TEXT"],
-              imageConfig: {
-                aspectRatio: ratio,
-                imageSize: "1K",
-              },
-            },
-          });
-          break;
-        } catch (err: any) {
-          lastImgErr = err;
-          const msg = String(err?.message || "");
-          if (!msg.includes("NOT_FOUND") && !msg.includes("404") && !msg.includes("not found")) {
-            throw err;
-          }
-        }
-      }
-
-      if (!imgResponse) {
-        throw lastImgErr || new Error("No available Gemini image model responded.");
-      }
-
-      const parts = imgResponse.candidates?.[0]?.content?.parts ?? [];
-      const imagePart = parts.find((p: any) => p.inlineData?.data);
-
-      if (!imagePart?.inlineData?.data) {
-        return res.status(200).json({
-          reply: "I tried generating that visual, but the image model came back empty. Try rephrasing the scene.",
-        });
-      }
-
-      const mimeType = imagePart.inlineData.mimeType || "image/png";
+      const imageDataUrl = await renderFreeImage(imgPrompt, ratio);
       return res.status(200).json({
         reply:
           args.kind === "meme"
-            ? "Here is your meme. Download the PNG below or tell me how to tweak the punchline."
-            : `Rendered in ${ratio}. Grab the PNG below or ask for another angle.`,
-        imageDataUrl: `data:${mimeType};base64,${imagePart.inlineData.data}`,
+            ? "Here is your meme. Download it below or tell me how to tweak the punchline."
+            : `Rendered in ${ratio}. Grab the image below or ask for another angle.`,
+        imageDataUrl,
         aspectRatio: ratio,
         kind: args.kind || "wallpaper",
       });
@@ -217,7 +176,7 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
   } catch (err: any) {
     console.error("Moonie error:", err);
     return res.status(500).json({
-      error: err?.message || "Moonie ran into a server error. Try again in a moment.",
+      error: "Moonie hit a temporary snag. Try again in a few seconds.",
     });
   }
 }
