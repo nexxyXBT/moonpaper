@@ -75,7 +75,7 @@ const generateImageTool = {
 
 function createClient(apiKey: string) {
   if (apiKey.startsWith("AQ.")) {
-    return new GoogleGenAI({ vertexai: true, apiKey });
+    return new GoogleGenAI({ apiKey });
   }
   return new GoogleGenAI({ apiKey });
 }
