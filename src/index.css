@@ -2,6 +2,12 @@
 @tailwind components;
 @tailwind utilities;
 
+:root {
+  --ease-out: cubic-bezier(0.23, 1, 0.32, 1);
+  --ease-in-out: cubic-bezier(0.77, 0, 0.175, 1);
+  --ease-drawer: cubic-bezier(0.32, 0.72, 0, 1);
+}
+
 @layer base {
   * {
     @apply border-line;
@@ -9,10 +15,14 @@
 
   html {
     scroll-behavior: smooth;
+    -webkit-tap-highlight-color: transparent;
+    -webkit-text-size-adjust: 100%;
+    overscroll-behavior: none;
   }
 
   body {
     @apply bg-void text-ink font-body antialiased;
+    overscroll-behavior: none;
   }
 
   h1, h2, h3, h4 {
@@ -29,6 +39,20 @@
     color: inherit;
   }
 
+  input, textarea, select {
+    font-size: 16px;
+  }
+
+  button, a, [role="button"] {
+    touch-action: manipulation;
+  }
+
+  button, [role="button"], .chip, .drag-handle {
+    user-select: none;
+    -webkit-user-select: none;
+    -webkit-touch-callout: none;
+  }
+
   ::selection {
     background: #7c4dff;
     color: #ffffff;
@@ -43,7 +67,7 @@
 
 @layer components {
   .input {
-    @apply w-full rounded-control border border-line bg-elevated px-4 py-2.5 text-base text-ink placeholder:text-muted transition-colors duration-150 focus:border-purple-300 focus:outline-none sm:text-sm;
+    @apply w-full rounded-control border border-line bg-elevated px-4 py-2.5 text-base text-ink placeholder:text-muted transition-colors duration-150 focus:border-purple-300 focus:outline-none;
   }
 
   /* Flat semantic surfaces keeping legacy .glass class names compatible across admin pages */
@@ -53,6 +77,11 @@
 
   .glass-strong {
     @apply relative border border-line bg-surface;
+  }
+
+  .sheet-content {
+    overflow-y: auto;
+    overscroll-behavior: contain;
   }
 }
 
@@ -66,11 +95,180 @@
   }
 }
 
+/* Choreographed initial archive grid wave (first 6-8 cards only) */
+@keyframes cardWaveIn {
+  from {
+    opacity: 0;
+    transform: translateY(10px);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0);
+  }
+}
+
+.card-enter {
+  animation: cardWaveIn 260ms var(--ease-out) both;
+  animation-delay: var(--enter-delay, 0ms);
+}
+
+/* Hover zoom & quick-preview cue strictly gated to fine pointer devices */
+.wallpaper-card {
+  transition: border-color 160ms var(--ease-out);
+}
+
+.wallpaper-card .wallpaper-card-img {
+  transition: transform 240ms var(--ease-out);
+}
+
+.wallpaper-card .wallpaper-preview-cue {
+  opacity: 0;
+  transform: translateY(4px);
+  transition: opacity 180ms var(--ease-out), transform 180ms var(--ease-out);
+}
+
+@media (hover: hover) and (pointer: fine) {
+  .wallpaper-card:hover {
+    border-color: #c4adff;
+  }
+
+  .wallpaper-card:hover .wallpaper-card-img {
+    transform: scale(1.03);
+  }
+
+  .wallpaper-card:hover .wallpaper-preview-cue {
+    opacity: 1;
+    transform: translateY(0);
+  }
+
+  .btn-hover-lift:hover {
+    transform: translateY(-1px);
+  }
+}
+
+/* Checkmark swap micro-transition */
+@keyframes checkPop {
+  from {
+    opacity: 0;
+    transform: scale(0.85);
+  }
+  to {
+    opacity: 1;
+    transform: scale(1);
+  }
+}
+
+.check-pop {
+  animation: checkPop 180ms var(--ease-out) both;
+}
+
+/* Lightbox / mobile bottom sheet transitions */
+.lightbox-backdrop {
+  opacity: 0;
+  transition: opacity 200ms var(--ease-out);
+}
+
+.lightbox-backdrop[data-open="true"] {
+  opacity: 1;
+}
+
+.lightbox-panel {
+  transform: translateY(100%);
+  transition: transform 320ms var(--ease-drawer);
+}
+
+.lightbox-panel[data-open="true"] {
+  transform: translateY(0);
+}
+
+.lightbox-panel[data-dragging="true"] {
+  transition: none;
+}
+
+@media (min-width: 640px) {
+  .lightbox-panel {
+    opacity: 0;
+    transform: scale(0.96);
+    transition: opacity 160ms var(--ease-out), transform 160ms var(--ease-out);
+  }
+
+  .lightbox-panel[data-open="true"] {
+    opacity: 1;
+    transform: scale(1);
+    transition: opacity 240ms var(--ease-out), transform 240ms var(--ease-out);
+  }
+}
+
+/* Sonner-style download toast */
+.toast-pill {
+  opacity: 0;
+  transform: translate(-50%, 12px);
+  transition: opacity 180ms ease, transform 180ms ease;
+}
+
+.toast-pill[data-open="true"] {
+  opacity: 1;
+  transform: translate(-50%, 0);
+  transition: opacity 400ms ease, transform 400ms ease;
+}
+
+/* Moonie message bubble @starting-style entrance */
+.moonie-bubble {
+  opacity: 1;
+  transform: translateY(0) scale(1);
+  transition: opacity 220ms var(--ease-out), transform 220ms var(--ease-out);
+}
+
+@starting-style {
+  .moonie-bubble {
+    opacity: 0;
+    transform: translateY(8px) scale(0.98);
+  }
+}
+
+/* Moonie 3-dot pending pulse */
+@keyframes moonieDotPulse {
+  0%, 100% {
+    opacity: 0.35;
+  }
+  50% {
+    opacity: 1;
+  }
+}
+
+.moonie-dot {
+  animation: moonieDotPulse 900ms var(--ease-in-out) infinite;
+}
+
 @media (prefers-reduced-motion: reduce) {
-  *, *::before, *::after {
-    animation-duration: 0.001ms !important;
-    animation-iteration-count: 1 !important;
-    transition-duration: 0.001ms !important;
+  html {
     scroll-behavior: auto !important;
+  }
+
+  .card-enter,
+  .check-pop,
+  .moonie-dot {
+    animation: none !important;
+  }
+
+  .wallpaper-card .wallpaper-card-img,
+  .btn-hover-lift:hover {
+    transform: none !important;
+  }
+
+  .lightbox-panel,
+  .lightbox-panel[data-open="true"],
+  .toast-pill,
+  .toast-pill[data-open="true"],
+  .moonie-bubble {
+    transform: none !important;
+    transition: opacity 140ms ease !important;
+  }
+
+  @starting-style {
+    .moonie-bubble {
+      opacity: 0;
+      transform: none;
+    }
   }
 }
