@@ -11,7 +11,6 @@ import { Collections } from "@/pages/Collections";
 import { CollectionDetail } from "@/pages/CollectionDetail";
 import { WallpaperDetail } from "@/pages/WallpaperDetail";
 import { Search } from "@/pages/Search";
-import { Studio } from "@/pages/Studio";
 import { Moonie } from "@/pages/Moonie";
 import { Terms } from "@/pages/Terms";
 import { Privacy } from "@/pages/Privacy";
@@ -39,7 +38,6 @@ export default function App() {
           <Route path="/collections/:slug" element={<CollectionDetail />} />
           <Route path="/wallpaper/:slug" element={<WallpaperDetail />} />
           <Route path="/search" element={<Search />} />
-          <Route path="/studio" element={<Studio />} />
           <Route path="/moonie" element={<Moonie />} />
           <Route path="/terms" element={<Terms />} />
           <Route path="/privacy" element={<Privacy />} />

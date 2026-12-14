@@ -9,11 +9,11 @@ export function Privacy() {
 
         <div className="mt-8 space-y-7 text-sm leading-relaxed text-haze">
           <Section title="1. Overview">
-            Browsing MOONpaper, generating images in the Studio, and chatting with Moonie do not require an account or payment information.
+            Browsing MOONpaper, downloading wallpapers, and chatting with Moonie do not require an account or payment information.
           </Section>
 
           <Section title="2. Prompts and chat messages">
-            Prompts submitted in Create Studio and messages sent to Moonie are forwarded through serverless API routes to Google Gemini solely to produce your requested text or image. Do not enter private keys, seed phrases, or sensitive personal data.
+            Messages sent to Moonie are forwarded through a serverless API route to Google Gemini solely to generate her replies. Do not enter private keys, seed phrases, or sensitive personal data.
           </Section>
 
           <Section title="3. Third-party services">

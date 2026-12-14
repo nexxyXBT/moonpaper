@@ -15,8 +15,8 @@ interface Message {
 const STARTERS = [
   "How does MoonPay Balance avoid purchase fees?",
   "Explain MoonPay Agents and PayBox in simple terms.",
-  "Generate a 9:16 AMOLED phone wallpaper with a minimalist violet moon.",
-  "Make a crypto meme about waking up after an AI agent bought the dip.",
+  "What are MoonPay Pots and how does SOL staking work?",
+  "How does MoonPay keep wallets non-custodial and secure?",
 ];
 
 export function Moonie() {
@@ -24,7 +24,7 @@ export function Moonie() {
     {
       id: "welcome",
       role: "model",
-      text: "Hey, I'm Moonie. Ask me anything about MoonPay — Balance, Pots, Agents, fees, or security — or tell me to generate a wallpaper or meme right here.",
+      text: "Hey, I'm Moonie. Ask me anything about MoonPay — Balance, Pots, Agents, fees, or security — or just chat about whatever's on your mind.",
     },
   ]);
   const [input, setInput] = useState("");
@@ -88,7 +88,7 @@ export function Moonie() {
           <BrandMark size={36} />
           <div>
             <h1 className="font-display text-3xl font-bold text-ink">Moonie</h1>
-            <p className="text-sm text-haze">MoonPay guide and on-demand image agent.</p>
+            <p className="text-sm text-haze">Conversational AI companion &amp; MoonPay guide.</p>
           </div>
         </div>
 
@@ -163,7 +163,7 @@ export function Moonie() {
               id="moonie-input"
               value={input}
               onChange={(e) => setInput(e.target.value)}
-              placeholder="Ask about MoonPay or request a wallpaper / meme..."
+              placeholder="Chat with Moonie or ask about MoonPay..."
               className="input min-w-0 flex-1"
               disabled={loading}
             />

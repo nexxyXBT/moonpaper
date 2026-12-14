@@ -9,7 +9,6 @@ const links = [
   { to: "/desktop", label: "Desktop" },
   { to: "/mobile", label: "Mobile" },
   { to: "/collections", label: "Collections" },
-  { to: "/studio", label: "Studio" },
   { to: "/moonie", label: "Moonie" },
 ];
 
@@ -54,11 +53,9 @@ export function Navbar() {
           </button>
 
           <NavLink
-            to="/studio"
+            to="/moonie"
             className="hidden min-h-[44px] items-center rounded-control bg-purple-core px-4 text-sm font-medium text-white transition-colors duration-150 hover:bg-purple-600 sm:inline-flex"
-          >
-            Create
-          </NavLink>
+          >Ask Moonie</NavLink>
 
           <button
             aria-label="Open menu"

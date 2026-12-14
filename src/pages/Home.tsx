@@ -50,14 +50,14 @@ export function Home() {
         <div className="container-page grid gap-10 py-14 lg:grid-cols-[1.15fr_1fr] lg:items-center lg:py-20">
           <div>
             <h1 className="font-display text-4xl font-bold leading-[1.02] text-ink sm:text-6xl lg:text-[64px]">
-              Wallpapers, memes, and Moonie in one purple studio.
+              Curated 4K wallpapers and Moonie in one purple archive.
             </h1>
             <p className="mt-5 max-w-xl text-base leading-relaxed text-haze sm:text-lg">
-              Browse 4K desktop and AMOLED mobile wallpapers, generate custom art and crypto memes with Gemini, or chat with Moonie about MoonPay.
+              Browse 4K desktop and AMOLED mobile wallpapers, explore curated collections, or chat with Moonie about MoonPay and crypto.
             </p>
             <div className="mt-8 flex flex-wrap gap-3">
-              <Link to="/studio">
-                <Button size="md">Open Create Studio</Button>
+              <Link to="/moonie">
+                <Button size="md">Chat with Moonie</Button>
               </Link>
               <Link to="/moonie">
                 <Button size="md" variant="secondary">
@@ -115,21 +115,21 @@ export function Home() {
         </div>
       </section>
 
-      {/* Studio & Moonie callout strip */}
+      {/* Archive & Moonie callout strip */}
       <section className="container-page pt-12">
         <div className="grid gap-4 md:grid-cols-2">
           <Link
-            to="/studio"
+            to="/archive"
             className="flex flex-col justify-between rounded-card border border-line bg-elevated p-6 transition-colors duration-150 hover:border-purple-300"
           >
             <div>
-              <h2 className="font-display text-2xl font-bold text-ink">Wallpaper &amp; Meme Studio</h2>
+              <h2 className="font-display text-2xl font-bold text-ink">4K Wallpaper Archive</h2>
               <p className="mt-2 max-w-md text-sm leading-relaxed text-haze">
-                Pick 16:9 desktop, 9:16 mobile, or 1:1 meme formats. Render clean MoonPay-toned visuals with Gemini and save directly to PNG or your archive.
+                Browse curated 16:9 desktop and 9:16 AMOLED mobile wallpapers in obsidian and MoonPay violet. Free direct downloads.
               </p>
             </div>
             <span className="mt-5 inline-block text-sm font-medium text-purple-300">
-              Launch Studio &rarr;
+              Browse Archive &rarr;
             </span>
           </Link>
 
@@ -140,7 +140,7 @@ export function Home() {
             <div>
               <h2 className="font-display text-2xl font-bold text-ink">Ask Moonie</h2>
               <p className="mt-2 max-w-md text-sm leading-relaxed text-haze">
-                Trained on MoonPay Balance, Pots, Agents, PayBox, fees, and security. Ask questions or tell Moonie to generate a wallpaper or meme right in the chat.
+                Conversational AI companion fluent in MoonPay Balance, Pots, Agents, PayBox, fees, and security — or just drop in to chat.
               </p>
             </div>
             <span className="mt-5 inline-block text-sm font-medium text-purple-300">

@@ -11,7 +11,7 @@ export function Footer() {
             <BrandWordmark className="text-lg" />
           </div>
           <p className="mt-3 max-w-xs text-sm leading-relaxed text-haze">
-            4K wallpapers for desktop and mobile, a Gemini-powered wallpaper and meme studio, and Moonie for MoonPay Q&amp;A.
+            4K wallpapers for desktop and mobile, curated collections, and Moonie — your conversational MoonPay AI companion.
           </p>
         </div>
 
@@ -28,7 +28,6 @@ export function Footer() {
         <div>
           <p className="mb-3 text-sm font-semibold text-ink">Create</p>
           <ul className="space-y-2 text-sm text-haze">
-            <li><Link to="/studio" className="hover:text-ink">Wallpaper &amp; meme studio</Link></li>
             <li><Link to="/moonie" className="hover:text-ink">Chat with Moonie</Link></li>
             <li><Link to="/desktop?category=crypto-web3" className="hover:text-ink">Crypto / Web3</Link></li>
             <li><Link to="/mobile?category=amoled" className="hover:text-ink">AMOLED</Link></li>

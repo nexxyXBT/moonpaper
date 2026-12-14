@@ -9,7 +9,7 @@ export function Terms() {
 
         <div className="mt-8 space-y-7 text-sm leading-relaxed text-haze">
           <Section title="1. Overview">
-            These terms govern your use of MOONpaper, an independent platform for browsing wallpapers, generating images and memes, and chatting with Moonie. By using this site, you agree to these terms.
+            These terms govern your use of MOONpaper, an independent platform for browsing curated 4K wallpapers and chatting with Moonie. By using this site, you agree to these terms.
           </Section>
 
           <Section title="2. Use of wallpapers and generated art">
@@ -17,7 +17,7 @@ export function Terms() {
           </Section>
 
           <Section title="3. AI-generated content">
-            Studio generations and Moonie responses are powered by Google Gemini APIs. Do not rely on Moonie for financial, investment, or legal advice; verify official MoonPay terms and fees directly at moonpay.com.
+            Moonie responses are powered by Google Gemini APIs. Do not rely on Moonie for financial, investment, or legal advice; verify official MoonPay terms and fees directly at moonpay.com.
           </Section>
 
           <Section title="4. Availability">
