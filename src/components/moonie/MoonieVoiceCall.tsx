@@ -16,6 +16,26 @@ interface MoonieVoiceCallProps {
 
 type VoiceState = "listening" | "thinking" | "speaking" | "paused";
 
+interface SpeechRecognitionInstance {
+  continuous: boolean;
+  interimResults: boolean;
+  lang: string;
+  onresult: ((e: { results: ArrayLike<{ isFinal: boolean; 0: { transcript: string } }> }) => void) | null;
+  onerror: ((e: { error: string }) => void) | null;
+  onend: (() => void) | null;
+  start: () => void;
+  stop: () => void;
+}
+
+function getSpeechRecognitionCtor(): (new () => SpeechRecognitionInstance) | null {
+  if (typeof window === "undefined") return null;
+  const w = window as unknown as {
+    SpeechRecognition?: new () => SpeechRecognitionInstance;
+    webkitSpeechRecognition?: new () => SpeechRecognitionInstance;
+  };
+  return w.SpeechRecognition || w.webkitSpeechRecognition || null;
+}
+
 function splitIntoChunks(text: string): string[] {
   const clean = text.replace(/[*_`#>-]/g, "").replace(/\s+/g, " ").trim();
   if (!clean) return [];
@@ -24,7 +44,7 @@ function splitIntoChunks(text: string): string[] {
   for (const raw of sentences) {
     const s = raw.trim();
     if (!s) continue;
-    if (chunks.length > 0 && chunks.length >= 2 && chunks[chunks.length - 1].length + s.length < 180) {
+    if (chunks.length >= 1 && chunks[chunks.length - 1].length + s.length < 180) {
       chunks[chunks.length - 1] += " " + s;
     } else {
       chunks.push(s);
@@ -78,6 +98,11 @@ export function MoonieVoiceCall({
   const sendingRef = useRef(false);
   const playbackIdRef = useRef(0);
 
+  // Hybrid STT: start with instant native SpeechRecognition; switch to Deepgram STT if unsupported or network-blocked
+  const useDeepgramSttRef = useRef(false);
+  const recRef = useRef<SpeechRecognitionInstance | null>(null);
+  const latestTextRef = useRef("");
+
   const streamRef = useRef<MediaStream | null>(null);
   const recorderRef = useRef<MediaRecorder | null>(null);
   const micRafRef = useRef<number>(0);
@@ -95,6 +120,13 @@ export function MoonieVoiceCall({
       cancelAnimationFrame(micRafRef.current);
       micRafRef.current = 0;
     }
+    try {
+      recRef.current?.stop();
+    } catch {
+      // ignore
+    }
+    recRef.current = null;
+
     const rec = recorderRef.current;
     if (rec) {
       if (discard) {
@@ -187,17 +219,19 @@ export function MoonieVoiceCall({
     window.speechSynthesis.speak(utter);
   };
 
-  const fetchVoiceBlob = async (chunk: string): Promise<Blob | null> => {
+  const fetchVoiceBlob = async (chunk: string): Promise<{ blob: Blob | null; err?: string }> => {
     try {
       const res = await fetch("/api/moonie-voice", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({ text: chunk }),
       });
-      if (!res.ok) return null;
-      return await res.blob();
+      if (!res.ok) {
+        return { blob: null, err: `Voice API ${res.status}` };
+      }
+      return { blob: await res.blob() };
     } catch {
-      return null;
+      return { blob: null, err: "Voice API unreachable" };
     }
   };
 
@@ -277,12 +311,14 @@ export function MoonieVoiceCall({
       return;
     }
 
-    const blobPromises = chunks.map((chunk) => fetchVoiceBlob(chunk));
-    const firstBlob = await blobPromises[0];
+    // Fetch first chunk immediately; prefetch next chunk only while current chunk plays (avoids 429)
+    let nextPromise: Promise<{ blob: Blob | null; err?: string }> | null = fetchVoiceBlob(chunks[0]);
+    const first = await nextPromise;
 
     if (!activeRef.current || playbackIdRef.current !== runId) return;
 
-    if (!firstBlob) {
+    if (!first.blob) {
+      if (first.err) setError(`${first.err} — using fallback voice`);
       fallbackSpeak(
         fullText,
         () => {
@@ -294,17 +330,24 @@ export function MoonieVoiceCall({
       return;
     }
 
-    for (let i = 0; i < blobPromises.length; i++) {
+    let currentBlob: Blob | null = first.blob;
+    for (let i = 0; i < chunks.length; i++) {
       if (!activeRef.current || playbackIdRef.current !== runId) return;
-      const blob = i === 0 ? firstBlob : await blobPromises[i];
-      if (!blob || !activeRef.current || playbackIdRef.current !== runId) continue;
+      nextPromise = i + 1 < chunks.length ? fetchVoiceBlob(chunks[i + 1]) : null;
 
-      await playBlob(blob, runId, () => {
-        if (i === 0) {
-          setState("speaking");
-          setReplyText(fullText);
-        }
-      });
+      if (currentBlob) {
+        await playBlob(currentBlob, runId, () => {
+          if (i === 0) {
+            setState("speaking");
+            setReplyText(fullText);
+          }
+        });
+      }
+
+      if (nextPromise) {
+        const res = await nextPromise;
+        currentBlob = res.blob;
+      }
     }
 
     if (activeRef.current && playbackIdRef.current === runId) {
@@ -313,38 +356,17 @@ export function MoonieVoiceCall({
     }
   };
 
-  const processRecordedAudio = async (blob: Blob, mimeType: string) => {
-    if (!activeRef.current || sendingRef.current) return;
+  const sendToMoonie = async (spoken: string) => {
+    const clean = spoken.trim();
+    if (!clean || sendingRef.current || !activeRef.current) return;
+
     sendingRef.current = true;
     setReplyText("");
+    setTranscript(clean);
     setState("thinking");
     setError(null);
 
     try {
-      const base64 = await blobToBase64(blob);
-      if (!activeRef.current) return;
-
-      const sttRes = await fetch("/api/moonie-stt", {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ audio: base64, mimeType }),
-      });
-      const sttData = (await sttRes.json()) as { transcript?: string; error?: string };
-      if (!sttRes.ok) throw new Error(sttData.error || "Could not transcribe audio.");
-
-      const clean = (sttData.transcript || "").trim();
-      if (!clean) {
-        sendingRef.current = false;
-        if (activeRef.current && !mutedRef.current) {
-          void startListening();
-        } else {
-          setState("paused");
-        }
-        return;
-      }
-
-      setTranscript(clean);
-
       const nextHistory: VoiceHistoryItem[] = [
         ...historyRef.current,
         { role: "user", text: clean },
@@ -376,15 +398,42 @@ export function MoonieVoiceCall({
     }
   };
 
-  const startListening = async () => {
-    if (!activeRef.current || mutedRef.current || sendingRef.current) return;
-    stopRecording(true);
-
-    setError(null);
-    setState("listening");
-    setTranscript("");
+  const processDeepgramAudio = async (blob: Blob, mimeType: string) => {
+    if (!activeRef.current || sendingRef.current) return;
+    sendingRef.current = true;
     setReplyText("");
+    setState("thinking");
+    setError(null);
 
+    try {
+      const base64 = await blobToBase64(blob);
+      if (!activeRef.current) return;
+
+      const sttRes = await fetch("/api/moonie-stt", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ audio: base64, mimeType }),
+      });
+      const sttData = (await sttRes.json()) as { transcript?: string; error?: string };
+      if (!sttRes.ok) throw new Error(sttData.error || "Could not transcribe audio.");
+
+      const clean = (sttData.transcript || "").trim();
+      sendingRef.current = false;
+      if (!clean) {
+        if (activeRef.current && !mutedRef.current) void startListening();
+        else setState("paused");
+        return;
+      }
+
+      await sendToMoonie(clean);
+    } catch (err) {
+      sendingRef.current = false;
+      setError(err instanceof Error ? err.message : "Transcription error.");
+      setState("paused");
+    }
+  };
+
+  const startDeepgramListening = async () => {
     if (!navigator.mediaDevices?.getUserMedia || typeof MediaRecorder === "undefined") {
       setError("Microphone recording isn't supported in this browser.");
       setState("paused");
@@ -393,11 +442,7 @@ export function MoonieVoiceCall({
 
     try {
       const stream = await navigator.mediaDevices.getUserMedia({
-        audio: {
-          echoCancellation: true,
-          noiseSuppression: true,
-          autoGainControl: true,
-        },
+        audio: { echoCancellation: true, noiseSuppression: true, autoGainControl: true },
       });
       if (!activeRef.current || mutedRef.current) {
         stream.getTracks().forEach((t) => t.stop());
@@ -421,7 +466,7 @@ export function MoonieVoiceCall({
         const recorded = new Blob(chunks, { type: finalType });
         stopRecording(true);
         if (activeRef.current && !mutedRef.current && recorded.size > 500) {
-          void processRecordedAudio(recorded, finalType.split(";")[0]);
+          void processDeepgramAudio(recorded, finalType.split(";")[0]);
         } else if (activeRef.current && !mutedRef.current && !sendingRef.current) {
           void startListening();
         }
@@ -429,7 +474,6 @@ export function MoonieVoiceCall({
 
       recorder.start();
 
-      // Web Audio VAD (silence detection) + live orb reactivity
       const ctx = await getAudioContext();
       const source = ctx.createMediaStreamSource(stream);
       const analyser = ctx.createAnalyser();
@@ -439,8 +483,6 @@ export function MoonieVoiceCall({
       const data = new Uint8Array(analyser.frequencyBinCount);
       let heardSpeech = false;
       let silenceStart = 0;
-      const SPEECH_THRESHOLD = 16;
-      const SILENCE_MS = 1100;
 
       const monitor = () => {
         if (!activeRef.current || recorderRef.current !== recorder || recorder.state !== "recording") {
@@ -457,12 +499,12 @@ export function MoonieVoiceCall({
         }
 
         const now = performance.now();
-        if (avg > SPEECH_THRESHOLD) {
+        if (avg > 18) {
           heardSpeech = true;
           silenceStart = 0;
         } else if (heardSpeech) {
           if (!silenceStart) silenceStart = now;
-          if (now - silenceStart > SILENCE_MS) {
+          if (now - silenceStart > 850) {
             try {
               recorder.stop();
             } catch {
@@ -471,13 +513,87 @@ export function MoonieVoiceCall({
             return;
           }
         }
-
         micRafRef.current = requestAnimationFrame(monitor);
       };
       micRafRef.current = requestAnimationFrame(monitor);
     } catch {
       setError("Microphone permission denied. Allow mic access in your browser settings.");
       setState("paused");
+    }
+  };
+
+  const startListening = async () => {
+    if (!activeRef.current || mutedRef.current || sendingRef.current) return;
+    stopRecording(true);
+
+    setError(null);
+    setState("listening");
+    setTranscript("");
+    setReplyText("");
+    latestTextRef.current = "";
+
+    const Ctor = getSpeechRecognitionCtor();
+    if (!Ctor || useDeepgramSttRef.current) {
+      await startDeepgramListening();
+      return;
+    }
+
+    const rec = new Ctor();
+    rec.continuous = false;
+    rec.interimResults = true;
+    rec.lang = "en-US";
+    recRef.current = rec;
+
+    rec.onresult = (e) => {
+      let combined = "";
+      for (let i = 0; i < e.results.length; i++) {
+        combined += e.results[i][0].transcript;
+      }
+      const clean = combined.trim();
+      latestTextRef.current = clean;
+      setTranscript(clean);
+    };
+
+    rec.onerror = (e) => {
+      if (e.error === "no-speech" || e.error === "aborted") return;
+      if (e.error === "network" || e.error === "service-not-allowed") {
+        // Automatically switch to Deepgram STT on browsers that block Google Speech (e.g., Brave)
+        useDeepgramSttRef.current = true;
+        try {
+          rec.stop();
+        } catch {
+          // ignore
+        }
+        void startDeepgramListening();
+        return;
+      }
+      if (e.error === "not-allowed") {
+        setError("Microphone permission denied. Allow mic access in browser settings.");
+      } else {
+        setError(`Voice error: ${e.error}. Tap the orb to retry.`);
+      }
+      setState("paused");
+    };
+
+    rec.onend = () => {
+      if (!activeRef.current || sendingRef.current || useDeepgramSttRef.current) return;
+      const captured = latestTextRef.current.trim();
+      if (captured) {
+        void sendToMoonie(captured);
+      } else if (!mutedRef.current) {
+        setTimeout(() => {
+          if (activeRef.current && !mutedRef.current && !sendingRef.current) {
+            void startListening();
+          }
+        }, 250);
+      }
+    };
+
+    try {
+      rec.start();
+    } catch {
+      useDeepgramSttRef.current = true;
+      await startDeepgramListening();
     }
   };
 
@@ -488,6 +604,7 @@ export function MoonieVoiceCall({
     }
     activeRef.current = true;
     sendingRef.current = false;
+    useDeepgramSttRef.current = false;
     setMuted(false);
     setReplyText("");
     setTranscript("");
@@ -524,6 +641,12 @@ export function MoonieVoiceCall({
         } catch {
           // ignore
         }
+      } else if (latestTextRef.current.trim()) {
+        try {
+          recRef.current?.stop();
+        } catch {
+          // ignore
+        }
       }
     } else if (state === "speaking") {
       stopPlayback();
@@ -538,7 +661,9 @@ export function MoonieVoiceCall({
 
   const statusLabel =
     state === "listening"
-      ? "Listening · Tap orb to send"
+      ? transcript || useDeepgramSttRef.current
+        ? "Listening · Tap orb to send"
+        : "Listening..."
       : state === "thinking"
         ? "Moonie is thinking..."
         : state === "speaking"
@@ -570,7 +695,14 @@ export function MoonieVoiceCall({
           aria-label="Interact with Moonie voice orb"
           className="cursor-pointer rounded-full focus:outline-none"
         >
-          <div ref={orbRef} data-state={state} className="moonie-live-orb">
+          <div
+            ref={orbRef}
+            data-state={state}
+            style={{
+              transform: state === "listening" && transcript ? "scale(1.08)" : undefined,
+            }}
+            className="moonie-live-orb"
+          >
             <div className="moonie-live-aura" />
             <svg
               className="moonie-live-rings"
@@ -641,7 +773,7 @@ export function MoonieVoiceCall({
         <div className="mt-4 max-h-36 min-h-[72px] max-w-md overflow-y-auto px-2">
           {error ? (
             <p className="text-sm text-purple-300">{error}</p>
-          ) : state === "thinking" && transcript ? (
+          ) : (state === "listening" || state === "thinking") && transcript ? (
             <p className="text-base leading-relaxed text-ink">"{transcript}"</p>
           ) : state === "speaking" && replyText ? (
             <p className="text-sm leading-relaxed text-haze">{replyText}</p>

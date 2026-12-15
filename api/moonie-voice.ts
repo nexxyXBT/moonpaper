@@ -8,7 +8,7 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
     return;
   }
 
-  const apiKey = process.env.DEEPGRAM_API_KEY;
+  const apiKey = process.env.DEEPGRAM_API_KEY?.trim();
   if (!apiKey) {
     res.status(503).json({ error: "DEEPGRAM_API_KEY is not configured." });
     return;
