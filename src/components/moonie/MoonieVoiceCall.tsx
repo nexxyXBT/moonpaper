@@ -36,6 +36,24 @@ function getSpeechRecognitionCtor(): (new () => SpeechRecognitionInstance) | nul
   return w.SpeechRecognition || w.webkitSpeechRecognition || null;
 }
 
+function splitIntoChunks(text: string): string[] {
+  const clean = text.replace(/[*_`#>-]/g, "").replace(/\s+/g, " ").trim();
+  if (!clean) return [];
+  const sentences = clean.match(/[^.!?]+[.!?]+|[^.!?]+$/g) || [clean];
+  const chunks: string[] = [];
+  for (const raw of sentences) {
+    const s = raw.trim();
+    if (!s) continue;
+    // Keep the first chunk short for fast time-to-first-audio
+    if (chunks.length > 0 && chunks.length >= 2 && chunks[chunks.length - 1].length + s.length < 180) {
+      chunks[chunks.length - 1] += " " + s;
+    } else {
+      chunks.push(s);
+    }
+  }
+  return chunks;
+}
+
 export function MoonieVoiceCall({
   open,
   onClose,
@@ -55,6 +73,7 @@ export function MoonieVoiceCall({
   const mutedRef = useRef(false);
   const latestTextRef = useRef("");
   const sendingRef = useRef(false);
+  const playbackIdRef = useRef(0);
 
   const audioRef = useRef<HTMLAudioElement | null>(null);
   const audioUrlRef = useRef<string | null>(null);
@@ -65,11 +84,15 @@ export function MoonieVoiceCall({
   mutedRef.current = muted;
 
   const stopPlayback = () => {
+    playbackIdRef.current += 1;
     if (rafRef.current) {
       cancelAnimationFrame(rafRef.current);
       rafRef.current = 0;
     }
     if (audioRef.current) {
+      audioRef.current.onplay = null;
+      audioRef.current.onended = null;
+      audioRef.current.onerror = null;
       audioRef.current.pause();
       audioRef.current.src = "";
       audioRef.current = null;
@@ -98,8 +121,9 @@ export function MoonieVoiceCall({
     stopPlayback();
   };
 
-  const fallbackSpeak = (text: string, onDone: () => void) => {
+  const fallbackSpeak = (text: string, onStart: () => void, onDone: () => void) => {
     if (typeof window === "undefined" || !("speechSynthesis" in window)) {
+      onStart();
       onDone();
       return;
     }
@@ -107,6 +131,9 @@ export function MoonieVoiceCall({
     const clean = text.replace(/[*_`#>-]/g, "").trim();
     const utter = new SpeechSynthesisUtterance(clean);
     utter.rate = 1.02;
+    utter.onstart = () => {
+      if (activeRef.current) onStart();
+    };
     utter.onend = () => {
       if (activeRef.current) onDone();
     };
@@ -116,22 +143,31 @@ export function MoonieVoiceCall({
     window.speechSynthesis.speak(utter);
   };
 
-  const speakWithDeepgram = async (text: string, onDone: () => void) => {
-    stopPlayback();
+  const fetchVoiceBlob = async (chunk: string): Promise<Blob | null> => {
     try {
       const res = await fetch("/api/moonie-voice", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ text }),
+        body: JSON.stringify({ text: chunk }),
       });
+      if (!res.ok) return null;
+      return await res.blob();
+    } catch {
+      return null;
+    }
+  };
 
-      if (!res.ok) {
-        fallbackSpeak(text, onDone);
+  const playBlob = (blob: Blob, runId: number, onStart?: () => void): Promise<void> =>
+    new Promise((resolve) => {
+      if (!activeRef.current || playbackIdRef.current !== runId) {
+        resolve();
         return;
       }
 
-      const blob = await res.blob();
-      if (!activeRef.current) return;
+      if (audioUrlRef.current) {
+        URL.revokeObjectURL(audioUrlRef.current);
+        audioUrlRef.current = null;
+      }
 
       const url = URL.createObjectURL(blob);
       audioUrlRef.current = url;
@@ -140,56 +176,105 @@ export function MoonieVoiceCall({
       audio.crossOrigin = "anonymous";
       audioRef.current = audio;
 
-      // Wire output audio to orb scale via Web Audio AnalyserNode
-      try {
-        const AudioCtx =
-          window.AudioContext ||
-          (window as unknown as { webkitAudioContext: typeof AudioContext }).webkitAudioContext;
-        if (!audioCtxRef.current || audioCtxRef.current.state === "closed") {
-          audioCtxRef.current = new AudioCtx();
-        }
-        const ctx = audioCtxRef.current;
-        if (ctx.state === "suspended") await ctx.resume();
-
-        const source = ctx.createMediaElementSource(audio);
-        const analyser = ctx.createAnalyser();
-        analyser.fftSize = 128;
-        source.connect(analyser);
-        analyser.connect(ctx.destination);
-
-        const bins = new Uint8Array(analyser.frequencyBinCount);
-        const tick = () => {
-          if (!activeRef.current || !audioRef.current || audioRef.current.paused) {
-            if (orbRef.current) orbRef.current.style.transform = "scale(1)";
-            return;
+      const attachVisualizer = async () => {
+        try {
+          const AudioCtx =
+            window.AudioContext ||
+            (window as unknown as { webkitAudioContext: typeof AudioContext }).webkitAudioContext;
+          if (!audioCtxRef.current || audioCtxRef.current.state === "closed") {
+            audioCtxRef.current = new AudioCtx();
           }
-          analyser.getByteFrequencyData(bins);
-          let sum = 0;
-          for (let i = 0; i < bins.length; i++) sum += bins[i];
-          const avg = sum / bins.length;
-          const scale = 1 + Math.min(avg / 140, 0.24);
-          if (orbRef.current) {
-            orbRef.current.style.transform = `scale(${scale.toFixed(3)})`;
-          }
+          const ctx = audioCtxRef.current;
+          if (ctx.state === "suspended") await ctx.resume();
+
+          const source = ctx.createMediaElementSource(audio);
+          const analyser = ctx.createAnalyser();
+          analyser.fftSize = 128;
+          source.connect(analyser);
+          analyser.connect(ctx.destination);
+
+          const bins = new Uint8Array(analyser.frequencyBinCount);
+          const tick = () => {
+            if (
+              !activeRef.current ||
+              playbackIdRef.current !== runId ||
+              !audioRef.current ||
+              audioRef.current.paused
+            ) {
+              if (orbRef.current) orbRef.current.style.transform = "scale(1)";
+              return;
+            }
+            analyser.getByteFrequencyData(bins);
+            let sum = 0;
+            for (let i = 0; i < bins.length; i++) sum += bins[i];
+            const avg = sum / bins.length;
+            const scale = 1 + Math.min(avg / 140, 0.24);
+            if (orbRef.current) {
+              orbRef.current.style.transform = `scale(${scale.toFixed(3)})`;
+            }
+            rafRef.current = requestAnimationFrame(tick);
+          };
           rafRef.current = requestAnimationFrame(tick);
-        };
-        rafRef.current = requestAnimationFrame(tick);
-      } catch {
-        // Audio still plays cleanly even if analyser isn't attached
-      }
-
-      audio.onended = () => {
-        stopPlayback();
-        if (activeRef.current) onDone();
-      };
-      audio.onerror = () => {
-        stopPlayback();
-        if (activeRef.current) onDone();
+        } catch {
+          // Audio still plays cleanly without analyser
+        }
       };
 
-      await audio.play();
-    } catch {
-      fallbackSpeak(text, onDone);
+      audio.onplay = () => {
+        if (playbackIdRef.current === runId) {
+          onStart?.();
+          void attachVisualizer();
+        }
+      };
+      audio.onended = () => resolve();
+      audio.onerror = () => resolve();
+
+      audio.play().catch(() => resolve());
+    });
+
+  const speakWithDeepgram = async (fullText: string, onDone: () => void) => {
+    stopPlayback();
+    const runId = playbackIdRef.current;
+    const chunks = splitIntoChunks(fullText);
+    if (chunks.length === 0) {
+      onDone();
+      return;
+    }
+
+    // Kick off all chunk fetches in parallel so chunk 2+ are ready before chunk 1 ends
+    const blobPromises = chunks.map((chunk) => fetchVoiceBlob(chunk));
+    const firstBlob = await blobPromises[0];
+
+    if (!activeRef.current || playbackIdRef.current !== runId) return;
+
+    if (!firstBlob) {
+      fallbackSpeak(
+        fullText,
+        () => {
+          setState("speaking");
+          setReplyText(fullText);
+        },
+        onDone
+      );
+      return;
+    }
+
+    for (let i = 0; i < blobPromises.length; i++) {
+      if (!activeRef.current || playbackIdRef.current !== runId) return;
+      const blob = i === 0 ? firstBlob : await blobPromises[i];
+      if (!blob || !activeRef.current || playbackIdRef.current !== runId) continue;
+
+      await playBlob(blob, runId, () => {
+        if (i === 0) {
+          setState("speaking");
+          setReplyText(fullText);
+        }
+      });
+    }
+
+    if (activeRef.current && playbackIdRef.current === runId) {
+      stopPlayback();
+      onDone();
     }
   };
 
@@ -198,6 +283,7 @@ export function MoonieVoiceCall({
     if (!clean || sendingRef.current || !activeRef.current) return;
 
     sendingRef.current = true;
+    setReplyText("");
     setState("thinking");
     setError(null);
 
@@ -215,11 +301,10 @@ export function MoonieVoiceCall({
       if (!res.ok) throw new Error(data.error || "Moonie couldn't respond.");
 
       const answer = data.reply || "Hey, what's on your mind?";
-      setReplyText(answer);
       onExchange(clean, answer);
 
       if (!activeRef.current) return;
-      setState("speaking");
+      // Stay in "thinking" until audio.onplay fires so text and voice start together
       await speakWithDeepgram(answer, () => {
         sendingRef.current = false;
         if (activeRef.current && !mutedRef.current) {
@@ -253,6 +338,7 @@ export function MoonieVoiceCall({
     setError(null);
     setState("listening");
     setTranscript("");
+    setReplyText("");
     latestTextRef.current = "";
 
     const rec = new Ctor();
@@ -316,7 +402,6 @@ export function MoonieVoiceCall({
     setTranscript("");
     setError(null);
 
-    // Pre-unlock AudioContext on open so mobile Chrome allows playback
     try {
       const AudioCtx =
         window.AudioContext ||
@@ -428,15 +513,13 @@ export function MoonieVoiceCall({
 
         <p className="mt-10 text-sm font-medium text-muted">{statusLabel}</p>
 
-        <div className="mt-4 min-h-[72px] max-w-md px-2">
+        <div className="mt-4 max-h-36 min-h-[72px] max-w-md overflow-y-auto px-2">
           {error ? (
             <p className="text-sm text-purple-300">{error}</p>
-          ) : state === "listening" && transcript ? (
+          ) : (state === "listening" || state === "thinking") && transcript ? (
             <p className="text-base leading-relaxed text-ink">"{transcript}"</p>
-          ) : replyText ? (
-            <p className="line-clamp-3 text-sm leading-relaxed text-haze">
-              {replyText}
-            </p>
+          ) : state === "speaking" && replyText ? (
+            <p className="text-sm leading-relaxed text-haze">{replyText}</p>
           ) : null}
         </div>
       </div>
