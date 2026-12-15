@@ -16,26 +16,6 @@ interface MoonieVoiceCallProps {
 
 type VoiceState = "listening" | "thinking" | "speaking" | "paused";
 
-interface SpeechRecognitionInstance {
-  continuous: boolean;
-  interimResults: boolean;
-  lang: string;
-  onresult: ((e: { results: ArrayLike<{ isFinal: boolean; 0: { transcript: string } }> }) => void) | null;
-  onerror: ((e: { error: string }) => void) | null;
-  onend: (() => void) | null;
-  start: () => void;
-  stop: () => void;
-}
-
-function getSpeechRecognitionCtor(): (new () => SpeechRecognitionInstance) | null {
-  if (typeof window === "undefined") return null;
-  const w = window as unknown as {
-    SpeechRecognition?: new () => SpeechRecognitionInstance;
-    webkitSpeechRecognition?: new () => SpeechRecognitionInstance;
-  };
-  return w.SpeechRecognition || w.webkitSpeechRecognition || null;
-}
-
 function splitIntoChunks(text: string): string[] {
   const clean = text.replace(/[*_`#>-]/g, "").replace(/\s+/g, " ").trim();
   if (!clean) return [];
@@ -44,7 +24,6 @@ function splitIntoChunks(text: string): string[] {
   for (const raw of sentences) {
     const s = raw.trim();
     if (!s) continue;
-    // Keep the first chunk short for fast time-to-first-audio
     if (chunks.length > 0 && chunks.length >= 2 && chunks[chunks.length - 1].length + s.length < 180) {
       chunks[chunks.length - 1] += " " + s;
     } else {
@@ -52,6 +31,32 @@ function splitIntoChunks(text: string): string[] {
     }
   }
   return chunks;
+}
+
+function blobToBase64(blob: Blob): Promise<string> {
+  return new Promise((resolve, reject) => {
+    const reader = new FileReader();
+    reader.onloadend = () => {
+      const result = typeof reader.result === "string" ? reader.result : "";
+      resolve(result.split(",")[1] || "");
+    };
+    reader.onerror = reject;
+    reader.readAsDataURL(blob);
+  });
+}
+
+function pickRecorderMimeType(): string {
+  if (typeof MediaRecorder === "undefined") return "audio/webm";
+  const candidates = [
+    "audio/webm;codecs=opus",
+    "audio/webm",
+    "audio/mp4",
+    "audio/ogg;codecs=opus",
+  ];
+  for (const type of candidates) {
+    if (MediaRecorder.isTypeSupported(type)) return type;
+  }
+  return "";
 }
 
 export function MoonieVoiceCall({
@@ -67,27 +72,58 @@ export function MoonieVoiceCall({
   const [muted, setMuted] = useState(false);
 
   const orbRef = useRef<HTMLDivElement>(null);
-  const recRef = useRef<SpeechRecognitionInstance | null>(null);
   const historyRef = useRef<VoiceHistoryItem[]>(history);
   const activeRef = useRef(false);
   const mutedRef = useRef(false);
-  const latestTextRef = useRef("");
   const sendingRef = useRef(false);
   const playbackIdRef = useRef(0);
+
+  const streamRef = useRef<MediaStream | null>(null);
+  const recorderRef = useRef<MediaRecorder | null>(null);
+  const micRafRef = useRef<number>(0);
 
   const audioRef = useRef<HTMLAudioElement | null>(null);
   const audioUrlRef = useRef<string | null>(null);
   const audioCtxRef = useRef<AudioContext | null>(null);
-  const rafRef = useRef<number>(0);
+  const speakRafRef = useRef<number>(0);
 
   historyRef.current = history;
   mutedRef.current = muted;
 
+  const stopRecording = (discard = true) => {
+    if (micRafRef.current) {
+      cancelAnimationFrame(micRafRef.current);
+      micRafRef.current = 0;
+    }
+    const rec = recorderRef.current;
+    if (rec) {
+      if (discard) {
+        rec.ondataavailable = null;
+        rec.onstop = null;
+      }
+      if (rec.state !== "inactive") {
+        try {
+          rec.stop();
+        } catch {
+          // ignore
+        }
+      }
+      recorderRef.current = null;
+    }
+    if (streamRef.current) {
+      streamRef.current.getTracks().forEach((t) => t.stop());
+      streamRef.current = null;
+    }
+    if (orbRef.current) {
+      orbRef.current.style.transform = "scale(1)";
+    }
+  };
+
   const stopPlayback = () => {
     playbackIdRef.current += 1;
-    if (rafRef.current) {
-      cancelAnimationFrame(rafRef.current);
-      rafRef.current = 0;
+    if (speakRafRef.current) {
+      cancelAnimationFrame(speakRafRef.current);
+      speakRafRef.current = 0;
     }
     if (audioRef.current) {
       audioRef.current.onplay = null;
@@ -112,13 +148,21 @@ export function MoonieVoiceCall({
   const stopAll = () => {
     activeRef.current = false;
     sendingRef.current = false;
-    try {
-      recRef.current?.stop();
-    } catch {
-      // ignore
-    }
-    recRef.current = null;
+    stopRecording(true);
     stopPlayback();
+  };
+
+  const getAudioContext = async (): Promise<AudioContext> => {
+    const AudioCtx =
+      window.AudioContext ||
+      (window as unknown as { webkitAudioContext: typeof AudioContext }).webkitAudioContext;
+    if (!audioCtxRef.current || audioCtxRef.current.state === "closed") {
+      audioCtxRef.current = new AudioCtx();
+    }
+    if (audioCtxRef.current.state === "suspended") {
+      await audioCtxRef.current.resume();
+    }
+    return audioCtxRef.current;
   };
 
   const fallbackSpeak = (text: string, onStart: () => void, onDone: () => void) => {
@@ -178,15 +222,7 @@ export function MoonieVoiceCall({
 
       const attachVisualizer = async () => {
         try {
-          const AudioCtx =
-            window.AudioContext ||
-            (window as unknown as { webkitAudioContext: typeof AudioContext }).webkitAudioContext;
-          if (!audioCtxRef.current || audioCtxRef.current.state === "closed") {
-            audioCtxRef.current = new AudioCtx();
-          }
-          const ctx = audioCtxRef.current;
-          if (ctx.state === "suspended") await ctx.resume();
-
+          const ctx = await getAudioContext();
           const source = ctx.createMediaElementSource(audio);
           const analyser = ctx.createAnalyser();
           analyser.fftSize = 128;
@@ -212,9 +248,9 @@ export function MoonieVoiceCall({
             if (orbRef.current) {
               orbRef.current.style.transform = `scale(${scale.toFixed(3)})`;
             }
-            rafRef.current = requestAnimationFrame(tick);
+            speakRafRef.current = requestAnimationFrame(tick);
           };
-          rafRef.current = requestAnimationFrame(tick);
+          speakRafRef.current = requestAnimationFrame(tick);
         } catch {
           // Audio still plays cleanly without analyser
         }
@@ -241,7 +277,6 @@ export function MoonieVoiceCall({
       return;
     }
 
-    // Kick off all chunk fetches in parallel so chunk 2+ are ready before chunk 1 ends
     const blobPromises = chunks.map((chunk) => fetchVoiceBlob(chunk));
     const firstBlob = await blobPromises[0];
 
@@ -278,16 +313,38 @@ export function MoonieVoiceCall({
     }
   };
 
-  const sendToMoonie = async (spoken: string) => {
-    const clean = spoken.trim();
-    if (!clean || sendingRef.current || !activeRef.current) return;
-
+  const processRecordedAudio = async (blob: Blob, mimeType: string) => {
+    if (!activeRef.current || sendingRef.current) return;
     sendingRef.current = true;
     setReplyText("");
     setState("thinking");
     setError(null);
 
     try {
+      const base64 = await blobToBase64(blob);
+      if (!activeRef.current) return;
+
+      const sttRes = await fetch("/api/moonie-stt", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ audio: base64, mimeType }),
+      });
+      const sttData = (await sttRes.json()) as { transcript?: string; error?: string };
+      if (!sttRes.ok) throw new Error(sttData.error || "Could not transcribe audio.");
+
+      const clean = (sttData.transcript || "").trim();
+      if (!clean) {
+        sendingRef.current = false;
+        if (activeRef.current && !mutedRef.current) {
+          void startListening();
+        } else {
+          setState("paused");
+        }
+        return;
+      }
+
+      setTranscript(clean);
+
       const nextHistory: VoiceHistoryItem[] = [
         ...historyRef.current,
         { role: "user", text: clean },
@@ -304,11 +361,10 @@ export function MoonieVoiceCall({
       onExchange(clean, answer);
 
       if (!activeRef.current) return;
-      // Stay in "thinking" until audio.onplay fires so text and voice start together
       await speakWithDeepgram(answer, () => {
         sendingRef.current = false;
         if (activeRef.current && !mutedRef.current) {
-          startListening();
+          void startListening();
         } else {
           setState("paused");
         }
@@ -320,72 +376,107 @@ export function MoonieVoiceCall({
     }
   };
 
-  const startListening = () => {
+  const startListening = async () => {
     if (!activeRef.current || mutedRef.current || sendingRef.current) return;
-    const Ctor = getSpeechRecognitionCtor();
-    if (!Ctor) {
-      setError("Voice recognition isn't supported in this browser. Try Chrome on Android or desktop.");
-      setState("paused");
-      return;
-    }
-
-    try {
-      recRef.current?.stop();
-    } catch {
-      // ignore
-    }
+    stopRecording(true);
 
     setError(null);
     setState("listening");
     setTranscript("");
     setReplyText("");
-    latestTextRef.current = "";
 
-    const rec = new Ctor();
-    rec.continuous = false;
-    rec.interimResults = true;
-    rec.lang = "en-US";
-    recRef.current = rec;
-
-    rec.onresult = (e) => {
-      let combined = "";
-      for (let i = 0; i < e.results.length; i++) {
-        combined += e.results[i][0].transcript;
-      }
-      const clean = combined.trim();
-      latestTextRef.current = clean;
-      setTranscript(clean);
-    };
-
-    rec.onerror = (e) => {
-      if (e.error === "no-speech" || e.error === "aborted") return;
-      if (e.error === "not-allowed") {
-        setError("Microphone permission denied. Allow mic access in Chrome site settings.");
-      } else if (e.error === "audio-capture") {
-        setError("No microphone detected or another app is using it.");
-      } else {
-        setError(`Voice error: ${e.error}. Tap the orb to retry.`);
-      }
+    if (!navigator.mediaDevices?.getUserMedia || typeof MediaRecorder === "undefined") {
+      setError("Microphone recording isn't supported in this browser.");
       setState("paused");
-    };
-
-    rec.onend = () => {
-      if (!activeRef.current || sendingRef.current) return;
-      const captured = latestTextRef.current.trim();
-      if (captured) {
-        void sendToMoonie(captured);
-      } else if (!mutedRef.current) {
-        setTimeout(() => {
-          if (activeRef.current && !mutedRef.current && !sendingRef.current) {
-            startListening();
-          }
-        }, 350);
-      }
-    };
+      return;
+    }
 
     try {
-      rec.start();
+      const stream = await navigator.mediaDevices.getUserMedia({
+        audio: {
+          echoCancellation: true,
+          noiseSuppression: true,
+          autoGainControl: true,
+        },
+      });
+      if (!activeRef.current || mutedRef.current) {
+        stream.getTracks().forEach((t) => t.stop());
+        return;
+      }
+
+      streamRef.current = stream;
+      const mimeType = pickRecorderMimeType();
+      const recorder = mimeType
+        ? new MediaRecorder(stream, { mimeType })
+        : new MediaRecorder(stream);
+      recorderRef.current = recorder;
+
+      const chunks: BlobPart[] = [];
+      recorder.ondataavailable = (e) => {
+        if (e.data && e.data.size > 0) chunks.push(e.data);
+      };
+
+      recorder.onstop = () => {
+        const finalType = recorder.mimeType || mimeType || "audio/webm";
+        const recorded = new Blob(chunks, { type: finalType });
+        stopRecording(true);
+        if (activeRef.current && !mutedRef.current && recorded.size > 500) {
+          void processRecordedAudio(recorded, finalType.split(";")[0]);
+        } else if (activeRef.current && !mutedRef.current && !sendingRef.current) {
+          void startListening();
+        }
+      };
+
+      recorder.start();
+
+      // Web Audio VAD (silence detection) + live orb reactivity
+      const ctx = await getAudioContext();
+      const source = ctx.createMediaStreamSource(stream);
+      const analyser = ctx.createAnalyser();
+      analyser.fftSize = 256;
+      source.connect(analyser);
+
+      const data = new Uint8Array(analyser.frequencyBinCount);
+      let heardSpeech = false;
+      let silenceStart = 0;
+      const SPEECH_THRESHOLD = 16;
+      const SILENCE_MS = 1100;
+
+      const monitor = () => {
+        if (!activeRef.current || recorderRef.current !== recorder || recorder.state !== "recording") {
+          return;
+        }
+        analyser.getByteFrequencyData(data);
+        let sum = 0;
+        for (let i = 0; i < data.length; i++) sum += data[i];
+        const avg = sum / data.length;
+
+        const scale = 1 + Math.min(avg / 130, 0.22);
+        if (orbRef.current) {
+          orbRef.current.style.transform = `scale(${scale.toFixed(3)})`;
+        }
+
+        const now = performance.now();
+        if (avg > SPEECH_THRESHOLD) {
+          heardSpeech = true;
+          silenceStart = 0;
+        } else if (heardSpeech) {
+          if (!silenceStart) silenceStart = now;
+          if (now - silenceStart > SILENCE_MS) {
+            try {
+              recorder.stop();
+            } catch {
+              // ignore
+            }
+            return;
+          }
+        }
+
+        micRafRef.current = requestAnimationFrame(monitor);
+      };
+      micRafRef.current = requestAnimationFrame(monitor);
     } catch {
+      setError("Microphone permission denied. Allow mic access in your browser settings.");
       setState("paused");
     }
   };
@@ -402,21 +493,8 @@ export function MoonieVoiceCall({
     setTranscript("");
     setError(null);
 
-    try {
-      const AudioCtx =
-        window.AudioContext ||
-        (window as unknown as { webkitAudioContext: typeof AudioContext }).webkitAudioContext;
-      if (!audioCtxRef.current || audioCtxRef.current.state === "closed") {
-        audioCtxRef.current = new AudioCtx();
-      }
-      if (audioCtxRef.current.state === "suspended") {
-        void audioCtxRef.current.resume();
-      }
-    } catch {
-      // ignore
-    }
-
-    startListening();
+    void getAudioContext().catch(() => {});
+    void startListening();
 
     return () => {
       stopAll();
@@ -431,22 +509,18 @@ export function MoonieVoiceCall({
     setMuted(next);
     mutedRef.current = next;
     if (next) {
-      try {
-        recRef.current?.stop();
-      } catch {
-        // ignore
-      }
+      stopRecording(true);
       setState("paused");
     } else {
-      startListening();
+      void startListening();
     }
   };
 
   const handleOrbTap = () => {
     if (state === "listening") {
-      if (latestTextRef.current.trim()) {
+      if (recorderRef.current && recorderRef.current.state === "recording") {
         try {
-          recRef.current?.stop();
+          recorderRef.current.stop();
         } catch {
           // ignore
         }
@@ -454,19 +528,17 @@ export function MoonieVoiceCall({
     } else if (state === "speaking") {
       stopPlayback();
       sendingRef.current = false;
-      startListening();
+      void startListening();
     } else if (state === "paused") {
       setMuted(false);
       mutedRef.current = false;
-      startListening();
+      void startListening();
     }
   };
 
   const statusLabel =
     state === "listening"
-      ? transcript
-        ? "Listening · Tap orb to send"
-        : "Listening..."
+      ? "Listening · Tap orb to send"
       : state === "thinking"
         ? "Moonie is thinking..."
         : state === "speaking"
@@ -498,14 +570,7 @@ export function MoonieVoiceCall({
           aria-label="Interact with Moonie voice orb"
           className="cursor-pointer rounded-full focus:outline-none"
         >
-          <div
-            ref={orbRef}
-            data-state={state}
-            style={{
-              transform: state === "listening" && transcript ? "scale(1.08)" : undefined,
-            }}
-            className="moonie-live-orb"
-          >
+          <div ref={orbRef} data-state={state} className="moonie-live-orb">
             <div className="moonie-live-aura" />
             <svg
               className="moonie-live-rings"
@@ -576,7 +641,7 @@ export function MoonieVoiceCall({
         <div className="mt-4 max-h-36 min-h-[72px] max-w-md overflow-y-auto px-2">
           {error ? (
             <p className="text-sm text-purple-300">{error}</p>
-          ) : (state === "listening" || state === "thinking") && transcript ? (
+          ) : state === "thinking" && transcript ? (
             <p className="text-base leading-relaxed text-ink">"{transcript}"</p>
           ) : state === "speaking" && replyText ? (
             <p className="text-sm leading-relaxed text-haze">{replyText}</p>
