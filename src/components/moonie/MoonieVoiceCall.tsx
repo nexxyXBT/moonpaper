@@ -295,7 +295,7 @@ export function MoonieVoiceCall({
       const res = await fetch("/api/moonie", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ messages: nextHistory }),
+        body: JSON.stringify({ messages: nextHistory, mode: "voice" }),
       });
       const data = (await res.json()) as { reply?: string; error?: string };
       if (!res.ok) throw new Error(data.error || "Moonie couldn't respond.");

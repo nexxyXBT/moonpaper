@@ -21,6 +21,14 @@ MOONPAY & MOONPAPER KNOWLEDGE (use naturally whenever relevant):
 - You don't have live market price feeds or access to personal MoonPay support tickets—if someone needs live account help, point them to moonpay.com.
 `;
 
+const MOONIE_VOICE_ADDON = `
+VOICE CALL MODE (ACTIVE):
+- You are on a live voice call. Reply in 1 to 3 short, natural spoken sentences max.
+- Never use markdown, bullet points, numbered lists, asterisks, URLs, or emojis.
+- Speak like a sharp friend on a phone call—direct, warm, and conversational, with contractions and natural pacing.
+- If a topic is big, give the punchy takeaway first and ask if they want to go deeper.
+`;
+
 interface ChatMessage {
   role: "user" | "model";
   text: string;
@@ -39,6 +47,7 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
   try {
     const body = typeof req.body === "string" ? JSON.parse(req.body) : req.body ?? {};
     const messages: ChatMessage[] = Array.isArray(body.messages) ? body.messages : [];
+    const isVoice = body.mode === "voice";
     if (!messages.length) {
       return res.status(400).json({ error: "Send a message to start chatting with Moonie." });
     }
@@ -55,7 +64,10 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
       model: chatModel,
       contents,
       config: {
-        systemInstruction: MOONIE_SYSTEM_PROMPT,
+        systemInstruction: isVoice
+          ? `${MOONIE_SYSTEM_PROMPT}\n${MOONIE_VOICE_ADDON}`
+          : MOONIE_SYSTEM_PROMPT,
+        ...(isVoice ? { maxOutputTokens: 160 } : {}),
       },
     });
 
