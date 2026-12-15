@@ -507,7 +507,67 @@ export function MoonieVoiceCall({
             className="moonie-live-orb"
           >
             <div className="moonie-live-aura" />
-            <div className="moonie-live-core" />
+            <svg
+              className="moonie-live-rings"
+              viewBox="0 0 240 240"
+              fill="none"
+              aria-hidden="true"
+            >
+              <defs>
+                <linearGradient id="moonieRibbonA" x1="20" y1="210" x2="220" y2="30" gradientUnits="userSpaceOnUse">
+                  <stop offset="0%" stopColor="#7DD3FC" stopOpacity="0.75" />
+                  <stop offset="50%" stopColor="#C4B5FD" stopOpacity="0.9" />
+                  <stop offset="100%" stopColor="#7C4DFF" stopOpacity="0.45" />
+                </linearGradient>
+                <linearGradient id="moonieRibbonB" x1="210" y1="210" x2="30" y2="30" gradientUnits="userSpaceOnUse">
+                  <stop offset="0%" stopColor="#A78BFA" stopOpacity="0.15" />
+                  <stop offset="50%" stopColor="#E9D5FF" stopOpacity="0.75" />
+                  <stop offset="100%" stopColor="#38BDF8" stopOpacity="0.55" />
+                </linearGradient>
+              </defs>
+
+              <g className="moonie-ring-cw">
+                <ellipse
+                  cx="116"
+                  cy="124"
+                  rx="94"
+                  ry="58"
+                  transform="rotate(-38 116 124)"
+                  stroke="url(#moonieRibbonA)"
+                  strokeWidth="1.4"
+                  opacity="0.7"
+                />
+                <ellipse
+                  cx="120"
+                  cy="120"
+                  rx="106"
+                  ry="68"
+                  transform="rotate(-42 120 120)"
+                  stroke="url(#moonieRibbonB)"
+                  strokeWidth="0.9"
+                  opacity="0.45"
+                />
+                <circle cx="192" cy="96" r="2" fill="#E9D5FF" opacity="0.85" />
+                <circle cx="52" cy="186" r="1.6" fill="#7DD3FC" opacity="0.8" />
+              </g>
+
+              <g className="moonie-ring-ccw">
+                <ellipse
+                  cx="122"
+                  cy="118"
+                  rx="84"
+                  ry="46"
+                  transform="rotate(-32 122 118)"
+                  stroke="url(#moonieRibbonB)"
+                  strokeWidth="1.2"
+                  opacity="0.55"
+                />
+                <circle cx="114" cy="48" r="1.8" fill="#C4B5FD" opacity="0.75" />
+                <circle cx="182" cy="158" r="1.4" fill="#A78BFA" opacity="0.7" />
+              </g>
+            </svg>
+            <div className="moonie-orb-main" />
+            <div className="moonie-orb-sat" />
           </div>
         </button>
 
