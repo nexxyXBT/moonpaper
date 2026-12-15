@@ -48,6 +48,7 @@ export function MoonieVoiceCall({
   const [error, setError] = useState<string | null>(null);
   const [muted, setMuted] = useState(false);
 
+  const orbRef = useRef<HTMLDivElement>(null);
   const recRef = useRef<SpeechRecognitionInstance | null>(null);
   const historyRef = useRef<VoiceHistoryItem[]>(history);
   const activeRef = useRef(false);
@@ -55,8 +56,35 @@ export function MoonieVoiceCall({
   const latestTextRef = useRef("");
   const sendingRef = useRef(false);
 
+  const audioRef = useRef<HTMLAudioElement | null>(null);
+  const audioUrlRef = useRef<string | null>(null);
+  const audioCtxRef = useRef<AudioContext | null>(null);
+  const rafRef = useRef<number>(0);
+
   historyRef.current = history;
   mutedRef.current = muted;
+
+  const stopPlayback = () => {
+    if (rafRef.current) {
+      cancelAnimationFrame(rafRef.current);
+      rafRef.current = 0;
+    }
+    if (audioRef.current) {
+      audioRef.current.pause();
+      audioRef.current.src = "";
+      audioRef.current = null;
+    }
+    if (audioUrlRef.current) {
+      URL.revokeObjectURL(audioUrlRef.current);
+      audioUrlRef.current = null;
+    }
+    if (typeof window !== "undefined" && "speechSynthesis" in window) {
+      window.speechSynthesis.cancel();
+    }
+    if (orbRef.current) {
+      orbRef.current.style.transform = "scale(1)";
+    }
+  };
 
   const stopAll = () => {
     activeRef.current = false;
@@ -67,12 +95,10 @@ export function MoonieVoiceCall({
       // ignore
     }
     recRef.current = null;
-    if (typeof window !== "undefined" && "speechSynthesis" in window) {
-      window.speechSynthesis.cancel();
-    }
+    stopPlayback();
   };
 
-  const speak = (text: string, onDone: () => void) => {
+  const fallbackSpeak = (text: string, onDone: () => void) => {
     if (typeof window === "undefined" || !("speechSynthesis" in window)) {
       onDone();
       return;
@@ -81,14 +107,6 @@ export function MoonieVoiceCall({
     const clean = text.replace(/[*_`#>-]/g, "").trim();
     const utter = new SpeechSynthesisUtterance(clean);
     utter.rate = 1.02;
-    utter.pitch = 1.0;
-
-    const voices = window.speechSynthesis.getVoices();
-    const preferred =
-      voices.find((v) => /en/i.test(v.lang) && /(Google|Samantha|Aria|Natural)/i.test(v.name)) ||
-      voices.find((v) => /en/i.test(v.lang));
-    if (preferred) utter.voice = preferred;
-
     utter.onend = () => {
       if (activeRef.current) onDone();
     };
@@ -96,6 +114,83 @@ export function MoonieVoiceCall({
       if (activeRef.current) onDone();
     };
     window.speechSynthesis.speak(utter);
+  };
+
+  const speakWithDeepgram = async (text: string, onDone: () => void) => {
+    stopPlayback();
+    try {
+      const res = await fetch("/api/moonie-voice", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ text }),
+      });
+
+      if (!res.ok) {
+        fallbackSpeak(text, onDone);
+        return;
+      }
+
+      const blob = await res.blob();
+      if (!activeRef.current) return;
+
+      const url = URL.createObjectURL(blob);
+      audioUrlRef.current = url;
+
+      const audio = new Audio(url);
+      audio.crossOrigin = "anonymous";
+      audioRef.current = audio;
+
+      // Wire output audio to orb scale via Web Audio AnalyserNode
+      try {
+        const AudioCtx =
+          window.AudioContext ||
+          (window as unknown as { webkitAudioContext: typeof AudioContext }).webkitAudioContext;
+        if (!audioCtxRef.current || audioCtxRef.current.state === "closed") {
+          audioCtxRef.current = new AudioCtx();
+        }
+        const ctx = audioCtxRef.current;
+        if (ctx.state === "suspended") await ctx.resume();
+
+        const source = ctx.createMediaElementSource(audio);
+        const analyser = ctx.createAnalyser();
+        analyser.fftSize = 128;
+        source.connect(analyser);
+        analyser.connect(ctx.destination);
+
+        const bins = new Uint8Array(analyser.frequencyBinCount);
+        const tick = () => {
+          if (!activeRef.current || !audioRef.current || audioRef.current.paused) {
+            if (orbRef.current) orbRef.current.style.transform = "scale(1)";
+            return;
+          }
+          analyser.getByteFrequencyData(bins);
+          let sum = 0;
+          for (let i = 0; i < bins.length; i++) sum += bins[i];
+          const avg = sum / bins.length;
+          const scale = 1 + Math.min(avg / 140, 0.24);
+          if (orbRef.current) {
+            orbRef.current.style.transform = `scale(${scale.toFixed(3)})`;
+          }
+          rafRef.current = requestAnimationFrame(tick);
+        };
+        rafRef.current = requestAnimationFrame(tick);
+      } catch {
+        // Audio still plays cleanly even if analyser isn't attached
+      }
+
+      audio.onended = () => {
+        stopPlayback();
+        if (activeRef.current) onDone();
+      };
+      audio.onerror = () => {
+        stopPlayback();
+        if (activeRef.current) onDone();
+      };
+
+      await audio.play();
+    } catch {
+      fallbackSpeak(text, onDone);
+    }
   };
 
   const sendToMoonie = async (spoken: string) => {
@@ -125,7 +220,7 @@ export function MoonieVoiceCall({
 
       if (!activeRef.current) return;
       setState("speaking");
-      speak(answer, () => {
+      await speakWithDeepgram(answer, () => {
         sendingRef.current = false;
         if (activeRef.current && !mutedRef.current) {
           startListening();
@@ -221,14 +316,19 @@ export function MoonieVoiceCall({
     setTranscript("");
     setError(null);
 
-    // Unlock mobile speechSynthesis on open
-    if (typeof window !== "undefined" && "speechSynthesis" in window) {
-      try {
-        window.speechSynthesis.cancel();
-        window.speechSynthesis.getVoices();
-      } catch {
-        // ignore
+    // Pre-unlock AudioContext on open so mobile Chrome allows playback
+    try {
+      const AudioCtx =
+        window.AudioContext ||
+        (window as unknown as { webkitAudioContext: typeof AudioContext }).webkitAudioContext;
+      if (!audioCtxRef.current || audioCtxRef.current.state === "closed") {
+        audioCtxRef.current = new AudioCtx();
       }
+      if (audioCtxRef.current.state === "suspended") {
+        void audioCtxRef.current.resume();
+      }
+    } catch {
+      // ignore
     }
 
     startListening();
@@ -267,7 +367,7 @@ export function MoonieVoiceCall({
         }
       }
     } else if (state === "speaking") {
-      window.speechSynthesis.cancel();
+      stopPlayback();
       sendingRef.current = false;
       startListening();
     } else if (state === "paused") {
@@ -314,9 +414,10 @@ export function MoonieVoiceCall({
           className="cursor-pointer rounded-full focus:outline-none"
         >
           <div
+            ref={orbRef}
             data-state={state}
             style={{
-              transform: state === "listening" && transcript ? "scale(1.08)" : "scale(1)",
+              transform: state === "listening" && transcript ? "scale(1.08)" : undefined,
             }}
             className="moonie-live-orb"
           >
