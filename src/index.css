@@ -260,3 +260,41 @@
     }
   }
 }
+
+/* Option 2: Compositor-driven scroll parallax inside wallpaper cards */
+@keyframes cardScrollParallax {
+  from {
+    translate: 0 -4%;
+  }
+  to {
+    translate: 0 4%;
+  }
+}
+
+.wallpaper-card .wallpaper-card-img {
+  scale: 1.1;
+  transition: scale 280ms var(--ease-out);
+}
+
+@supports (animation-timeline: view()) {
+  .wallpaper-card .wallpaper-card-img {
+    animation: cardScrollParallax linear both;
+    animation-timeline: view();
+    animation-range: entry 0% exit 100%;
+  }
+}
+
+@media (hover: hover) and (pointer: fine) {
+  .wallpaper-card:hover .wallpaper-card-img {
+    transform: none;
+    scale: 1.15;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .wallpaper-card .wallpaper-card-img {
+    animation: none !important;
+    translate: none !important;
+    scale: 1 !important;
+  }
+}

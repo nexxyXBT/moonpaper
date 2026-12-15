@@ -1,4 +1,4 @@
-import { useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { Link } from "react-router-dom";
 import type { CSSProperties, MouseEvent } from "react";
 import type { Wallpaper } from "@/types";
@@ -20,6 +20,51 @@ export function WallpaperCard({
 }: WallpaperCardProps) {
   const isPortrait = wallpaper.device_type === "mobile";
   const [downloaded, setDownloaded] = useState(false);
+  const cardRef = useRef<HTMLAnchorElement>(null);
+
+  useEffect(() => {
+    if (typeof window === "undefined") return;
+    if (window.matchMedia("(prefers-reduced-motion: reduce)").matches) return;
+    if (typeof CSS !== "undefined" && CSS.supports("animation-timeline", "view()")) return;
+
+    const el = cardRef.current;
+    const img = el?.querySelector<HTMLImageElement>(".wallpaper-card-img");
+    if (!el || !img) return;
+
+    let visible = false;
+    let rafId = 0;
+
+    const update = () => {
+      rafId = 0;
+      if (!visible) return;
+      const rect = el.getBoundingClientRect();
+      const vh = window.innerHeight || 1;
+      const progress = Math.min(1, Math.max(0, (vh - rect.top) / (vh + rect.height)));
+      const offset = (progress - 0.5) * 8;
+      img.style.translate = `0 ${offset.toFixed(2)}%`;
+    };
+
+    const onScroll = () => {
+      if (visible && !rafId) rafId = window.requestAnimationFrame(update);
+    };
+
+    const observer = new IntersectionObserver(
+      ([entry]) => {
+        visible = entry.isIntersecting;
+        if (visible) onScroll();
+      },
+      { rootMargin: "80px 0px" }
+    );
+
+    observer.observe(el);
+    window.addEventListener("scroll", onScroll, { passive: true });
+    return () => {
+      observer.disconnect();
+      window.removeEventListener("scroll", onScroll);
+      if (rafId) window.cancelAnimationFrame(rafId);
+      img.style.translate = "";
+    };
+  }, []);
 
   const handleDownload = async (e: MouseEvent<HTMLButtonElement>) => {
     e.preventDefault();
@@ -58,6 +103,7 @@ export function WallpaperCard({
 
   return (
     <Link
+      ref={cardRef}
       to={`/wallpaper/${wallpaper.slug}`}
       onClick={handleCardClick}
       style={style}
